@@ -11,16 +11,23 @@
  */
 
 import type {
+  ApprovalAnswer,
+  PendingApproval,
+  PermissionMode,
   Project,
   ProjectConfig,
   ProjectSummary,
   RemovalResult,
+  SessionDetail,
+  SessionSummary,
+  SessionUsage,
   SubProject,
   SubProjectStatus,
   SubProjectSummary,
   Ticket,
   TicketStatus,
   TicketSummary,
+  TranscriptEntry,
   UntrackedCandidate,
   Worktree,
   WorktreeDirt,
@@ -141,6 +148,46 @@ export interface Commands {
   /** Open the worktree (or the main checkout) in the project's configured editor. */
   'worktrees.openInEditor': [{ path: string; projectId: string }, void]
   'shell.reveal': [{ path: string }, void]
+
+  // Sessions
+  /** A sub-ticket's sessions, or a project's (ticketId null) — the session sidebar. */
+  'sessions.list': [{ projectId: string; ticketId?: string | null }, SessionSummary[]]
+  'sessions.create': [
+    {
+      projectId: string
+      /** Null for a project session: no branch, no worktree, cwd = the main checkout. */
+      ticketId?: string | null
+      title?: string
+      model?: string
+      role?: string
+      permissionMode?: PermissionMode
+    },
+    SessionSummary,
+  ]
+  'sessions.get': [{ id: string }, SessionDetail]
+  /** Starts the subprocess if it is not already running, then queues the prompt. */
+  'sessions.send': [{ id: string; text: string }, void]
+  'sessions.interrupt': [{ id: string }, void]
+  'sessions.setPermissionMode': [{ id: string; mode: PermissionMode }, void]
+  /** Answers a parked `canUseTool`. Returns false when the approval is already gone. */
+  'sessions.answer': [ApprovalAnswer, boolean]
+  /** Resumes an interrupted session by its `sdkSessionId`. Never automatic (SPEC §5). */
+  'sessions.resume': [{ id: string }, SessionSummary]
+  'sessions.close': [{ id: string }, void]
+  'sessions.remove': [{ id: string }, void]
+  /** Every approval waiting on a human, across every live session — the pending popover. */
+  'sessions.pending': [void, PendingApproval[]]
+  /** The roles the role picker offers: agents on disk for this project (SPEC §11). */
+  'sessions.roles': [{ projectId: string }, AgentChoice[]]
+}
+
+/** One entry in the role picker. */
+export interface AgentChoice {
+  name: string
+  description: string
+  /** Where it came from, so a project override is visible as one. */
+  source: 'project' | 'user'
+  model?: string
 }
 
 export type CommandName = keyof Commands
@@ -160,6 +207,16 @@ export type AtlasEvent =
   | { type: 'worktree.changed'; worktreeId: string; ticketId: string }
   | { type: 'ticket.changed'; ticketId: string; projectId: string }
   | { type: 'project.changed'; projectId: string }
+  /** A row was written to (or rewritten in) the transcript. */
+  | { type: 'session.entry'; sessionId: string; entry: TranscriptEntry }
+  /**
+   * The assistant turn so far, re-sent on every delta. The whole text, not the increment: a
+   * dropped event then costs one frame of smoothness rather than a hole in the paragraph.
+   */
+  | { type: 'session.delta'; sessionId: string; text: string }
+  | { type: 'session.changed'; sessionId: string }
+  | { type: 'session.approval'; sessionId: string; approval: PendingApproval }
+  | { type: 'session.usage'; sessionId: string; usage: SessionUsage }
 
 export type AtlasEventType = AtlasEvent['type']
 

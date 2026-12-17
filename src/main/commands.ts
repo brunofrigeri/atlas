@@ -19,6 +19,20 @@ import {
   requireSubProject,
   updateSubProject,
 } from './store/sub-projects'
+import { answerApproval, getRunner } from './agent/session-runner'
+import { listRoles } from './agent/roles'
+import {
+  closeSession,
+  createSession,
+  getSessionDetail,
+  interruptSession,
+  listSessions,
+  pendingApprovals,
+  removeSession,
+  resumeSession,
+  sendToSession,
+} from './session-service'
+import { updateSession } from './store/sessions'
 import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
 import { requireWorktree } from './store/worktrees'
 import {
@@ -186,6 +200,29 @@ const handlers: Handlers = {
   'shell.reveal': ({ path }) => {
     shell.showItemInFolder(path)
   },
+
+  // Sessions
+  'sessions.list': ({ projectId, ticketId }) => listSessions(projectId, ticketId ?? null),
+  'sessions.create': (input) => createSession(input),
+  'sessions.get': ({ id }) => getSessionDetail(id),
+  'sessions.send': ({ id, text }) => sendToSession(id, text),
+  'sessions.interrupt': ({ id }) => interruptSession(id),
+  'sessions.setPermissionMode': async ({ id, mode }) => {
+    const runner = getRunner(id)
+    if (runner) {
+      await runner.setPermissionMode(mode)
+      return
+    }
+    // Not running: record it so the next start uses it, rather than failing on a session the
+    // engineer is setting up before the first prompt.
+    updateSession(id, { permissionMode: mode })
+  },
+  'sessions.answer': (answer) => answerApproval(answer),
+  'sessions.resume': ({ id }) => resumeSession(id),
+  'sessions.close': ({ id }) => closeSession(id),
+  'sessions.remove': ({ id }) => removeSession(id),
+  'sessions.pending': () => pendingApprovals(),
+  'sessions.roles': ({ projectId }) => listRoles(requireProject(projectId).root),
 }
 
 export function registerCommands(): void {

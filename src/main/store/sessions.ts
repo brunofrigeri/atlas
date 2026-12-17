@@ -1,0 +1,316 @@
+import type {
+  PermissionMode,
+  Session,
+  SessionState,
+  SessionSummary,
+  SessionTargetKind,
+  SessionUsage,
+  TranscriptDraft,
+  TranscriptEntry,
+} from '@shared/types'
+import { EMPTY_SESSION_USAGE } from '@shared/types'
+import { openDb } from '../db'
+import { LIVE_SESSION_STATES, newId, now } from './rows'
+
+/**
+ * Sessions and their transcripts.
+ *
+ * The SDK's own `.jsonl` under `~/.claude/projects/` is the durable transcript; `session_events`
+ * here is a render cache, so a lost row costs a scroll-back and nothing else. Usage, by contrast,
+ * only exists here — it is accumulated from `result` messages as they arrive.
+ */
+
+interface SessionRow {
+  id: string
+  project_id: string
+  ticket_id: string | null
+  target_kind: SessionTargetKind
+  title: string | null
+  sdk_session_id: string | null
+  cwd: string
+  model: string | null
+  role: string | null
+  permission_mode: PermissionMode
+  state: SessionState
+  last_error: string | null
+  started_at: string
+  last_activity_at: string
+  ended_at: string | null
+}
+
+function toSession(row: SessionRow): Session {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    ticketId: row.ticket_id,
+    targetKind: row.target_kind,
+    title: row.title,
+    sdkSessionId: row.sdk_session_id,
+    cwd: row.cwd,
+    model: row.model,
+    role: row.role,
+    permissionMode: row.permission_mode,
+    state: row.state,
+    lastError: row.last_error,
+    startedAt: row.started_at,
+    lastActivityAt: row.last_activity_at,
+    endedAt: row.ended_at,
+  }
+}
+
+export function getSession(id: string): Session | null {
+  const row = openDb().prepare('SELECT * FROM sessions WHERE id = ?').get(id) as
+    | SessionRow
+    | undefined
+  return row ? toSession(row) : null
+}
+
+export function requireSession(id: string): Session {
+  const session = getSession(id)
+  if (!session) throw new Error(`no session ${id}`)
+  return session
+}
+
+export function insertSession(input: {
+  projectId: string
+  ticketId: string | null
+  targetKind: SessionTargetKind
+  cwd: string
+  title?: string | null
+  model?: string | null
+  role?: string | null
+  permissionMode: PermissionMode
+}): Session {
+  const timestamp = now()
+  const row = {
+    id: newId(),
+    projectId: input.projectId,
+    ticketId: input.ticketId,
+    targetKind: input.targetKind,
+    title: input.title ?? null,
+    cwd: input.cwd,
+    model: input.model ?? null,
+    role: input.role ?? null,
+    permissionMode: input.permissionMode,
+    startedAt: timestamp,
+  }
+
+  const db = openDb()
+  db.prepare(
+    `INSERT INTO sessions
+       (id, project_id, ticket_id, target_kind, title, cwd, model, role, permission_mode,
+        state, started_at, last_activity_at)
+     VALUES (@id, @projectId, @ticketId, @targetKind, @title, @cwd, @model, @role,
+             @permissionMode, 'idle', @startedAt, @startedAt)`,
+  ).run(row)
+  db.prepare(
+    'INSERT INTO session_usage (session_id, updated_at) VALUES (?, ?)',
+  ).run(row.id, timestamp)
+
+  return requireSession(row.id)
+}
+
+export function updateSession(
+  id: string,
+  patch: {
+    title?: string | null
+    sdkSessionId?: string | null
+    model?: string | null
+    role?: string | null
+    permissionMode?: PermissionMode
+    state?: SessionState
+    lastError?: string | null
+    endedAt?: string | null
+  },
+): Session {
+  const sets: string[] = []
+  if (patch.title !== undefined) sets.push('title = @title')
+  if (patch.sdkSessionId !== undefined) sets.push('sdk_session_id = @sdkSessionId')
+  if (patch.model !== undefined) sets.push('model = @model')
+  if (patch.role !== undefined) sets.push('role = @role')
+  if (patch.permissionMode !== undefined) sets.push('permission_mode = @permissionMode')
+  if (patch.state !== undefined) sets.push('state = @state')
+  if (patch.lastError !== undefined) sets.push('last_error = @lastError')
+  if (patch.endedAt !== undefined) sets.push('ended_at = @endedAt')
+
+  if (sets.length > 0) {
+    openDb()
+      .prepare(
+        `UPDATE sessions SET ${sets.join(', ')}, last_activity_at = @activityAt WHERE id = @id`,
+      )
+      .run({ ...patch, id, activityAt: now() })
+  }
+  return requireSession(id)
+}
+
+export function getSessionUsage(sessionId: string): SessionUsage {
+  const row = openDb()
+    .prepare('SELECT * FROM session_usage WHERE session_id = ?')
+    .get(sessionId) as
+    | {
+        input_tokens: number
+        output_tokens: number
+        cache_write_tokens: number
+        cache_read_tokens: number
+        total_cost_usd: number
+        num_turns: number
+        last_context_tokens: number
+      }
+    | undefined
+
+  if (!row) return { ...EMPTY_SESSION_USAGE }
+  return {
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    cacheWriteTokens: row.cache_write_tokens,
+    cacheReadTokens: row.cache_read_tokens,
+    totalCostUsd: row.total_cost_usd,
+    sessionCount: 1,
+    numTurns: row.num_turns,
+    lastContextTokens: row.last_context_tokens,
+  }
+}
+
+/**
+ * Accumulates one turn. The totals add up; `last_context_tokens` is *replaced*, because it answers
+ * "how full is the window now", and adding it up would answer nothing at all (SPEC §10).
+ */
+export function addTurnUsage(
+  sessionId: string,
+  turn: {
+    inputTokens: number
+    outputTokens: number
+    cacheWriteTokens: number
+    cacheReadTokens: number
+    costUsd: number
+  },
+): SessionUsage {
+  openDb()
+    .prepare(
+      `UPDATE session_usage SET
+         input_tokens        = input_tokens + @inputTokens,
+         output_tokens       = output_tokens + @outputTokens,
+         cache_write_tokens  = cache_write_tokens + @cacheWriteTokens,
+         cache_read_tokens   = cache_read_tokens + @cacheReadTokens,
+         total_cost_usd      = total_cost_usd + @costUsd,
+         num_turns           = num_turns + 1,
+         last_context_tokens = @contextTokens,
+         updated_at          = @updatedAt
+       WHERE session_id = @sessionId`,
+    )
+    .run({
+      ...turn,
+      sessionId,
+      contextTokens: turn.inputTokens + turn.cacheReadTokens,
+      updatedAt: now(),
+    })
+  return getSessionUsage(sessionId)
+}
+
+export function summarise(session: Session, pendingApprovals: number): SessionSummary {
+  return { ...session, usage: getSessionUsage(session.id), pendingApprovals }
+}
+
+export function listSessionsForTicket(ticketId: string): Session[] {
+  return (
+    openDb()
+      .prepare('SELECT * FROM sessions WHERE ticket_id = ? ORDER BY started_at DESC')
+      .all(ticketId) as SessionRow[]
+  ).map(toSession)
+}
+
+/** Project sessions: no ticket, cwd = the main checkout (SPEC §1). */
+export function listProjectSessions(projectId: string): Session[] {
+  return (
+    openDb()
+      .prepare(
+        `SELECT * FROM sessions WHERE project_id = ? AND ticket_id IS NULL
+         ORDER BY last_activity_at DESC`,
+      )
+      .all(projectId) as SessionRow[]
+  ).map(toSession)
+}
+
+export function listLiveSessions(): Session[] {
+  return (
+    openDb()
+      .prepare(`SELECT * FROM sessions WHERE state IN ${LIVE_SESSION_STATES}`)
+      .all() as SessionRow[]
+  ).map(toSession)
+}
+
+/**
+ * On boot, every session the database still calls live is a lie — the process that ran it died with
+ * the app. They become `interrupted`, and nothing auto-resumes (SPEC §5).
+ */
+export function sweepLiveSessions(): number {
+  const result = openDb()
+    .prepare(
+      `UPDATE sessions SET state = 'interrupted', last_activity_at = ?
+       WHERE state IN ${LIVE_SESSION_STATES}`,
+    )
+    .run(now())
+  return result.changes
+}
+
+/* ------------------------------------------------------------- transcript */
+
+export function appendTranscript(
+  sessionId: string,
+  entry: TranscriptDraft & { at?: string },
+): TranscriptEntry {
+  const db = openDb()
+  const next = db
+    .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM session_events WHERE session_id = ?')
+    .get(sessionId) as { seq: number }
+
+  const full = { ...entry, seq: next.seq, at: entry.at ?? now() } as TranscriptEntry
+  db.prepare(
+    `INSERT INTO session_events (session_id, seq, kind, payload, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(sessionId, full.seq, full.kind, JSON.stringify(full), full.at)
+  return full
+}
+
+/**
+ * Replaces an entry already written — a tool row, when its result comes back. Rewriting in place
+ * keeps the tool call and its outcome as one row in the transcript rather than two.
+ */
+export function replaceTranscript(sessionId: string, entry: TranscriptEntry): void {
+  openDb()
+    .prepare('UPDATE session_events SET payload = ? WHERE session_id = ? AND seq = ?')
+    .run(JSON.stringify(entry), sessionId, entry.seq)
+}
+
+export function findToolEntry(
+  sessionId: string,
+  toolUseId: string,
+): Extract<TranscriptEntry, { kind: 'tool' }> | null {
+  const rows = openDb()
+    .prepare(
+      `SELECT payload FROM session_events
+       WHERE session_id = ? AND kind = 'tool' ORDER BY seq DESC LIMIT 50`,
+    )
+    .all(sessionId) as { payload: string }[]
+
+  for (const row of rows) {
+    const parsed = JSON.parse(row.payload) as TranscriptEntry
+    if (parsed.kind === 'tool' && parsed.toolUseId === toolUseId) return parsed
+  }
+  return null
+}
+
+export function readTranscript(sessionId: string, limit = 500): TranscriptEntry[] {
+  const rows = openDb()
+    .prepare(
+      `SELECT payload FROM (
+         SELECT payload, seq FROM session_events WHERE session_id = ? ORDER BY seq DESC LIMIT ?
+       ) ORDER BY seq ASC`,
+    )
+    .all(sessionId, limit) as { payload: string }[]
+  return rows.map((row) => JSON.parse(row.payload) as TranscriptEntry)
+}
+
+export function deleteSession(id: string): void {
+  openDb().prepare('DELETE FROM sessions WHERE id = ?').run(id)
+}

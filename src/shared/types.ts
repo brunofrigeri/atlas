@@ -203,3 +203,130 @@ export interface RemovalHold {
 export type RemovalResult =
   | { ok: true; removedBranch: boolean }
   | { ok: false; hold: RemovalHold }
+
+/* ---------------------------------------------------------------- sessions */
+
+/** What the session is doing now (SPEC §4, "runtime state" — never drawn as a status group). */
+export type SessionState =
+  | 'idle'
+  | 'running'
+  | 'awaiting_permission'
+  | 'interrupted'
+  | 'error'
+  | 'closed'
+
+export type SessionTargetKind = 'worktree' | 'project'
+
+export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
+
+export interface Session {
+  id: string
+  projectId: string
+  ticketId: string | null
+  targetKind: SessionTargetKind
+  title: string | null
+  /** The SDK's own id, for `resume`. Null until the first `system/init` arrives. */
+  sdkSessionId: string | null
+  cwd: string
+  model: string | null
+  /** The role picker: the name of an agent from `.claude/agents` (SPEC §11). */
+  role: string | null
+  permissionMode: PermissionMode
+  state: SessionState
+  lastError: string | null
+  startedAt: string
+  lastActivityAt: string
+  endedAt: string | null
+}
+
+export interface SessionUsage extends UsageTotals {
+  numTurns: number
+  /**
+   * The context window as of the latest turn (`input + cache_read` of the last result) — NOT the
+   * sum of input tokens, which counts the conversation once per turn it was resent (SPEC §10).
+   */
+  lastContextTokens: number
+}
+
+export const EMPTY_SESSION_USAGE: SessionUsage = {
+  ...EMPTY_USAGE,
+  numTurns: 0,
+  lastContextTokens: 0,
+}
+
+export interface SessionSummary extends Session {
+  usage: SessionUsage
+  /** Approvals waiting on a human right now. Lives in memory, so zero after a restart. */
+  pendingApprovals: number
+}
+
+/**
+ * One row of the transcript. Deliberately not the SDK's message shape: the renderer should not have
+ * to learn that union, and a shape of our own is what survives an SDK upgrade.
+ */
+export type TranscriptEntry =
+  | { kind: 'user'; seq: number; at: string; text: string }
+  | { kind: 'assistant'; seq: number; at: string; text: string }
+  | { kind: 'thinking'; seq: number; at: string; text: string }
+  | {
+      kind: 'tool'
+      seq: number
+      at: string
+      toolUseId: string
+      name: string
+      /** One line — the command, the path, the pattern. Never the whole input. */
+      summary: string
+      input: Record<string, unknown>
+      state: 'pending' | 'ok' | 'error' | 'denied'
+      /** Truncated: a transcript is not a log file. */
+      result?: string
+    }
+  | { kind: 'result'; seq: number; at: string; ok: boolean; text: string; costUsd: number }
+  | { kind: 'notice'; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string }
+
+/**
+ * A transcript entry before it is written: same union, minus the two fields the store assigns.
+ * Mapped over `kind` on purpose — a plain `Omit<TranscriptEntry, …>` collapses the union into its
+ * common keys, which silently loses `text`, `name` and the rest.
+ */
+export type TranscriptDraft = {
+  [K in TranscriptEntry['kind']]: Omit<Extract<TranscriptEntry, { kind: K }>, 'seq' | 'at'>
+}[TranscriptEntry['kind']]
+
+export interface ApprovalQuestion {
+  header: string
+  question: string
+  options: { label: string; description: string }[]
+  multiSelect: boolean
+}
+
+/** A `canUseTool` call waiting for an answer. May stay pending indefinitely (SPEC §5). */
+export interface PendingApproval {
+  id: string
+  sessionId: string
+  toolUseId: string | null
+  toolName: string
+  summary: string
+  input: Record<string, unknown>
+  askedAt: string
+  /** Set for `AskUserQuestion`, so the UI draws the choices rather than raw JSON. */
+  questions?: ApprovalQuestion[]
+}
+
+export interface ApprovalAnswer {
+  approvalId: string
+  decision: 'allow' | 'deny'
+  /** Shown to the model when denied, so it knows why and can try something else. */
+  message?: string
+  /** For `AskUserQuestion`: the chosen option labels, keyed by question header. */
+  answers?: Record<string, string>
+}
+
+/** Everything the chat screen needs in one round trip. */
+export interface SessionDetail {
+  session: SessionSummary
+  transcript: TranscriptEntry[]
+  pending: PendingApproval[]
+  /** Which credential this session will use, by name only (`agent/credentials.ts`). */
+  authLabel: string
+}

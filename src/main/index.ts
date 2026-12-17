@@ -1,12 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
+import { stopAllRunners } from './agent/session-runner'
 import { bus } from './bus'
 import { registerCommands } from './commands'
 import { closeDb, DB_PATH, openDb } from './db'
+import { sweepLiveSessions } from './store/sessions'
 
 const isDev = !app.isPackaged
 let heartbeat: NodeJS.Timeout | undefined
+let quitting = false
 const bootAt = Date.now()
 
 function createWindow(): BrowserWindow {
@@ -70,11 +73,18 @@ app.whenReady().then(() => {
     app.exit(1)
     return
   }
+  // Every session the database still calls live died with the last process. Say so once, in the
+  // log, and leave them interrupted — nothing auto-resumes (SPEC §5).
+  const swept = sweepLiveSessions()
+  if (swept > 0) console.log(`[atlas] ${swept} session(s) were interrupted by the last shutdown`)
+
   registerCommands()
   const window = createWindow()
   if (process.argv.includes('--selftest')) void selftest(window)
   const smokeArg = process.argv.find((arg) => arg.startsWith('--smoke='))
   if (smokeArg) void smoke(window, smokeArg.slice('--smoke='.length))
+  const sessionArg = process.argv.find((arg) => arg.startsWith('--session-smoke='))
+  if (sessionArg) void sessionSmoke(window, sessionArg.slice('--session-smoke='.length))
   bus.emit({ type: 'app.ready', at: new Date().toISOString() })
 
   // M0 proof that the event path works end to end. Replaced in M2 by real session events.
@@ -209,13 +219,113 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
   }
 }
 
+/**
+ * `electron . --session-smoke=<repo path>` is the M2 definition of done: a real session, in a real
+ * repo, through the real bridge. It spends real tokens — a few cents — so it is never part of
+ * `pnpm test`.
+ *
+ * It proves the four things that cannot be proven without a subprocess: the turn completes, a tool
+ * call parks on `canUseTool` until it is answered, usage lands with a cost the SDK reported, and a
+ * session interrupted mid-turn resumes into the same conversation.
+ */
+async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> {
+  try {
+    await new Promise<void>((done) => window.webContents.once('did-finish-load', () => done()))
+    const result = await window.webContents.executeJavaScript(
+      `(async () => {
+         const api = window.atlas;
+         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+         const until = async (predicate, ms = 180000) => {
+           const deadline = Date.now() + ms;
+           while (Date.now() < deadline) {
+             const value = await predicate();
+             if (value) return value;
+             await wait(400);
+           }
+           throw new Error('timed out waiting for the session');
+         };
+
+         const project = await api.invoke('projects.add', { root: ${JSON.stringify(repo)} });
+         const roles = await api.invoke('sessions.roles', { projectId: project.id });
+
+         // A project session with permissions on, so the tool call reaches canUseTool rather than
+         // being refused by plan mode before it gets there.
+         const created = await api.invoke('sessions.create', {
+           projectId: project.id, title: 'smoke', permissionMode: 'default',
+         });
+
+         await api.invoke('sessions.send', {
+           id: created.id,
+           text: 'Run the shell command: echo atlas-ready. Then reply with exactly the word DONE and nothing else.',
+         });
+
+         // The approval parks until someone answers it. Answering it is the round trip under test.
+         const approval = await until(async () => (await api.invoke('sessions.pending'))[0]);
+         await api.invoke('sessions.answer', { approvalId: approval.id, decision: 'allow' });
+
+         const finished = await until(async () => {
+           const detail = await api.invoke('sessions.get', { id: created.id });
+           return detail.session.state === 'idle' ? detail : null;
+         });
+
+         // Interrupt mid-turn, then resume: the transcript must continue, not restart.
+         await api.invoke('sessions.send', { id: created.id, text: 'Count slowly from 1 to 40, one line each.' });
+         await wait(2500);
+         await api.invoke('sessions.interrupt', { id: created.id });
+         const afterInterrupt = await api.invoke('sessions.get', { id: created.id });
+
+         await api.invoke('sessions.send', { id: created.id, text: 'Never mind. What shell command did you run earlier?' });
+         const resumed = await until(async () => {
+           const detail = await api.invoke('sessions.get', { id: created.id });
+           return detail.session.state === 'idle' ? detail : null;
+         });
+
+         const say = (entry) => entry.kind + (entry.kind === 'tool' ? ' ' + entry.name + ' ' + entry.summary + ' [' + entry.state + ']' : entry.text ? ' ' + String(entry.text).slice(0, 80).replace(/\\n/g, ' ') : '');
+         return {
+           roles: roles.map((r) => r.source + ':' + r.name),
+           authLabel: finished.authLabel,
+           sdkSessionId: finished.session.sdkSessionId,
+           approval: { tool: approval.toolName, summary: approval.summary },
+           usage: resumed.session.usage,
+           stateAfterInterrupt: afterInterrupt.session.state,
+           transcript: resumed.transcript.map(say),
+           recalledTheCommand: resumed.transcript.some((e) => e.kind === 'assistant' && /echo/.test(e.text)),
+         };
+       })()`,
+    )
+    console.log('session-smoke', JSON.stringify(result, null, 2))
+
+    const usage = result.usage as { totalCostUsd: number; numTurns: number }
+    const ok =
+      Boolean(result.sdkSessionId) &&
+      usage.numTurns >= 2 &&
+      usage.totalCostUsd > 0 &&
+      result.recalledTheCommand === true
+    app.exit(ok ? 0 : 1)
+  } catch (error) {
+    console.error('session smoke failed', error)
+    app.exit(1)
+  }
+}
+
 app.on('window-all-closed', () => {
   // Single-user desktop app: closing the window means quitting, on every platform. Sessions are
   // subprocesses owned by this process, so lingering in the dock would leave them running unseen.
   app.quit()
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
   if (heartbeat) clearInterval(heartbeat)
-  closeDb()
+  if (quitting) return
+
+  // Each live session is a `claude` subprocess. Quitting without closing them leaves orphans
+  // holding a worktree, so the quit waits — briefly — for them to go.
+  quitting = true
+  event.preventDefault()
+  void stopAllRunners()
+    .catch(() => undefined)
+    .finally(() => {
+      closeDb()
+      app.quit()
+    })
 })
