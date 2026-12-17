@@ -10,6 +10,23 @@
  * reach a channel that is not declared.
  */
 
+import type {
+  Project,
+  ProjectConfig,
+  ProjectSummary,
+  RemovalResult,
+  SubProject,
+  SubProjectStatus,
+  SubProjectSummary,
+  Ticket,
+  TicketStatus,
+  TicketSummary,
+  UntrackedCandidate,
+  Worktree,
+  WorktreeDirt,
+  WorktreeProgress,
+} from './types'
+
 /** Single channel for main → renderer events. */
 export const EVENT_CHANNEL = 'atlas:event'
 
@@ -28,14 +45,98 @@ export interface HealthReport {
   startedAt: string
 }
 
+/** Everything the Project screen needs in one round trip. */
+export interface ProjectDetail {
+  project: Project
+  config: ProjectConfig
+  subProjects: SubProjectSummary[]
+  looseTickets: TicketSummary[]
+  worktrees: Worktree[]
+}
+
+export interface SubProjectDetail {
+  project: Project
+  subProject: SubProject
+  tickets: TicketSummary[]
+}
+
+export interface CreateTicketInput {
+  projectId: string
+  subProjectId: string | null
+  key: string
+  title: string
+  /** Overrides the slug derived from the title, which is what the branch name is built from. */
+  slug?: string
+  baseType: 'branch' | 'ticket'
+  baseBranch?: string | null
+  baseTicketId?: string | null
+  /** Create the worktree straight away. When false the sub-ticket starts as `not_started`. */
+  createWorktree: boolean
+  /** The branch already exists — `new-worktree.sh --existing`. */
+  existingBranch?: boolean
+}
+
 /**
  * Commands: name → [argument, result]. `void` argument means no payload.
- * M0 ships only `health` and `settings.*`; later milestones extend this map.
+ *
+ * One flat namespace, dot-separated by area. Adding a command here and a handler in
+ * `src/main/commands.ts` is all that is needed — the preload bridge is derived from this map, so
+ * the renderer can never reach a channel main has not declared.
  */
 export interface Commands {
   'health': [void, HealthReport]
   'settings.get': [{ key: string }, string | null]
   'settings.set': [{ key: string; value: string }, void]
+
+  // Projects
+  'projects.list': [void, ProjectSummary[]]
+  /** Opens the native folder picker. Returns null when the user cancels. */
+  'projects.pickFolder': [void, string | null]
+  'projects.add': [{ root: string }, Project]
+  'projects.get': [{ id: string }, ProjectDetail]
+  'projects.update': [
+    { id: string; patch: Partial<Pick<Project, 'name' | 'defaultBranch' | 'worktreeDir' | 'branchPrefix'>> },
+    Project,
+  ]
+  /** Forgets the project. Never touches disk. */
+  'projects.remove': [{ id: string }, void]
+  'projects.config.set': [{ id: string; config: ProjectConfig }, ProjectConfig]
+  /** The copy-manifest checklist: untracked and ignored paths, minus the obvious noise. */
+  'projects.copyCandidates': [{ id: string }, UntrackedCandidate[]]
+
+  // Sub-projects
+  'subProjects.create': [{ projectId: string; title: string; key?: string }, SubProject]
+  'subProjects.get': [{ id: string }, SubProjectDetail]
+  'subProjects.update': [
+    { id: string; patch: { title?: string; status?: SubProjectStatus; key?: string | null } },
+    SubProject,
+  ]
+  'subProjects.remove': [{ id: string }, void]
+
+  // Sub-tickets
+  'tickets.create': [CreateTicketInput, Ticket]
+  'tickets.update': [{ id: string; patch: { title?: string; subProjectId?: string | null } }, Ticket]
+  /** Hand-set the status. Released when the derived status moves further along (SPEC §4). */
+  'tickets.setStatus': [{ id: string; status: TicketStatus | null }, Ticket]
+  /** Done is the standing yes to removing the worktree (SPEC §7.4). */
+  'tickets.markDone': [{ id: string }, RemovalResult | null]
+  'tickets.remove': [{ id: string }, void]
+
+  // Worktrees
+  'worktrees.create': [{ ticketId: string; existing?: boolean }, Worktree]
+  'worktrees.inspect': [{ worktreeId: string }, WorktreeDirt]
+  /**
+   * `force` is the only `--force` path and requires `confirmPhrase` to equal the branch name — the
+   * renderer asks for it, and main checks it again rather than trusting that it did.
+   */
+  'worktrees.remove': [
+    { worktreeId: string; force?: boolean; confirmPhrase?: string },
+    RemovalResult,
+  ]
+  'worktrees.reapply': [{ worktreeId: string }, Worktree]
+  /** Open the worktree (or the main checkout) in the project's configured editor. */
+  'worktrees.openInEditor': [{ path: string; projectId: string }, void]
+  'shell.reveal': [{ path: string }, void]
 }
 
 export type CommandName = keyof Commands
@@ -50,6 +151,11 @@ export type AtlasEvent =
   | { type: 'heartbeat'; at: string; uptimeMs: number }
   | { type: 'app.ready'; at: string }
   | { type: 'error'; at: string; scope: string; message: string }
+  /** One per step of worktree creation, as it happens. */
+  | { type: 'worktree.progress'; progress: WorktreeProgress }
+  | { type: 'worktree.changed'; worktreeId: string; ticketId: string }
+  | { type: 'ticket.changed'; ticketId: string; projectId: string }
+  | { type: 'project.changed'; projectId: string }
 
 export type AtlasEventType = AtlasEvent['type']
 

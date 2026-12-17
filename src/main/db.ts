@@ -6,8 +6,11 @@ import Database from 'better-sqlite3'
 /**
  * SQLite lives in ~/.atlas, deliberately outside any repo: deleting a checkout must never delete
  * the history of what was done in it (SPEC §2).
+ *
+ * `ATLAS_HOME` can point it elsewhere. That is the seam the tests use to run the real schema and
+ * the real queries against a throwaway database instead of mocking the store.
  */
-export const ATLAS_HOME = join(homedir(), '.atlas')
+export const ATLAS_HOME = process.env.ATLAS_HOME ?? join(homedir(), '.atlas')
 export const DB_PATH = join(ATLAS_HOME, 'atlas.sqlite')
 
 export type Db = Database.Database
@@ -139,6 +142,19 @@ const MIGRATIONS: Array<{ name: string; sql: string }> = [
         created_at  TEXT NOT NULL,
         UNIQUE (session_id, seq)
       );
+    `,
+  },
+  {
+    name: '002_worktree_facts',
+    sql: `
+      -- The start point a worktree was branched from, kept so a rebase can be reasoned about even
+      -- after the base branch has moved (M4 needs it; the create flow is what can record it).
+      ALTER TABLE tickets ADD COLUMN base_sha_at_create TEXT;
+
+      -- Whether the overlays were stamped, and when the post-create install last ran. Both are
+      -- facts about the worktree on disk, not about the ticket.
+      ALTER TABLE worktrees ADD COLUMN overlay_applied INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE worktrees ADD COLUMN last_install_at TEXT;
     `,
   },
 ]

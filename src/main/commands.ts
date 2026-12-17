@@ -1,6 +1,35 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { execa } from 'execa'
 import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
 import { DB_PATH, getSchemaVersion, openDb } from './db'
+import { copyCandidates } from './project-config'
+import {
+  addProject,
+  createTicket,
+  getProjectDetail,
+  getSubProjectDetail,
+  listProjects,
+  setProjectConfig,
+  setTicketStatus,
+} from './project-service'
+import { deleteProject, requireProject, updateProject } from './store/projects'
+import {
+  deleteSubProject,
+  insertSubProject,
+  requireSubProject,
+  updateSubProject,
+} from './store/sub-projects'
+import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
+import { requireWorktree } from './store/worktrees'
+import {
+  createWorktree,
+  inspectWorktree,
+  markTicketDone,
+  projectConfig,
+  reapplyWorktree,
+  removeWorktree,
+} from './worktree-service'
+import { bus } from './bus'
 
 const startedAt = new Date().toISOString()
 
@@ -36,6 +65,122 @@ const handlers: Handlers = {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       )
       .run(key, value, new Date().toISOString())
+  },
+
+  // ---------- projects ----------
+
+  'projects.list': () => listProjects(),
+
+  'projects.pickFolder': async () => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const result = await (window
+      ? dialog.showOpenDialog(window, {
+          title: 'Add project',
+          message: 'Pick the folder of a git repository',
+          properties: ['openDirectory', 'createDirectory'],
+          buttonLabel: 'Add project',
+        })
+      : dialog.showOpenDialog({ properties: ['openDirectory'] }))
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  },
+
+  'projects.add': ({ root }) => addProject({ root }),
+  'projects.get': ({ id }) => getProjectDetail(id),
+
+  'projects.update': ({ id, patch }) => {
+    const project = updateProject(id, patch)
+    bus.emit({ type: 'project.changed', projectId: id })
+    return project
+  },
+
+  'projects.remove': ({ id }) => {
+    deleteProject(id)
+    bus.emit({ type: 'project.changed', projectId: id })
+  },
+
+  'projects.config.set': ({ id, config }) => setProjectConfig(id, config),
+
+  'projects.copyCandidates': ({ id }) => {
+    const project = requireProject(id)
+    return copyCandidates(project.root, projectConfig(project.root).copy)
+  },
+
+  // ---------- sub-projects ----------
+
+  'subProjects.create': ({ projectId, title, key }) => {
+    requireProject(projectId)
+    const subProject = insertSubProject({ projectId, title, key })
+    bus.emit({ type: 'project.changed', projectId })
+    return subProject
+  },
+
+  'subProjects.get': ({ id }) => getSubProjectDetail(id),
+
+  'subProjects.update': ({ id, patch }) => {
+    const subProject = updateSubProject(id, patch)
+    bus.emit({ type: 'project.changed', projectId: subProject.projectId })
+    return subProject
+  },
+
+  'subProjects.remove': ({ id }) => {
+    const subProject = requireSubProject(id)
+    deleteSubProject(id)
+    bus.emit({ type: 'project.changed', projectId: subProject.projectId })
+  },
+
+  // ---------- sub-tickets ----------
+
+  'tickets.create': (input) => createTicket(input),
+
+  'tickets.update': ({ id, patch }) => {
+    const ticket = updateTicket(id, patch)
+    bus.emit({ type: 'ticket.changed', ticketId: id, projectId: ticket.projectId })
+    return ticket
+  },
+
+  'tickets.setStatus': ({ id, status }) => setTicketStatus(id, status),
+  'tickets.markDone': ({ id }) => markTicketDone(id, 'manual'),
+
+  'tickets.remove': ({ id }) => {
+    const ticket = requireTicket(id)
+    // The DB row goes; the worktree on disk does not. Removing a sub-ticket is a bookkeeping
+    // action, and silently deleting a checkout from under someone is not.
+    deleteTicket(id)
+    bus.emit({ type: 'ticket.changed', ticketId: id, projectId: ticket.projectId })
+  },
+
+  // ---------- worktrees ----------
+
+  'worktrees.create': ({ ticketId, existing }) => createWorktree({ ticketId, existing }),
+  'worktrees.inspect': ({ worktreeId }) => inspectWorktree(worktreeId),
+
+  'worktrees.remove': ({ worktreeId, force, confirmPhrase }) => {
+    if (force) {
+      const worktree = requireWorktree(worktreeId)
+      if (confirmPhrase !== worktree.branch) {
+        throw new Error(
+          `to force-remove, confirm with the branch name (${worktree.branch}) — this is the one path that passes --force`,
+        )
+      }
+    }
+    return removeWorktree({ worktreeId, force })
+  },
+
+  'worktrees.reapply': ({ worktreeId }) => reapplyWorktree(worktreeId),
+
+  'worktrees.openInEditor': async ({ path, projectId }) => {
+    // The editor command comes from the project's own config; no shell and an argument array mean
+    // a path with a space or a quote cannot turn into a second command.
+    const editor = projectConfig(requireProject(projectId).root).editor || 'code'
+    const result = await execa(editor, [path], { reject: false })
+    if (result.exitCode !== 0) {
+      // No CLI on PATH (VS Code's `code` is opt-in) — fall back to whatever the OS does with it.
+      await shell.openPath(path)
+    }
+  },
+
+  'shell.reveal': ({ path }) => {
+    shell.showItemInFolder(path)
   },
 }
 
