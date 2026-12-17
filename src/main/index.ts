@@ -272,6 +272,7 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
       `(async () => {
          const api = window.atlas;
          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+         let lastSeen = null;
          const until = async (predicate, ms = 180000) => {
            const deadline = Date.now() + ms;
            while (Date.now() < deadline) {
@@ -279,7 +280,9 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
              if (value) return value;
              await wait(400);
            }
-           throw new Error('timed out waiting for the session');
+           // A bare timeout says nothing about why. Whatever the session did manage to say is the
+           // only evidence there is, so it travels with the error.
+           throw new Error('timed out waiting for the session: ' + JSON.stringify(lastSeen));
          };
 
          const project = await api.invoke('projects.add', { root: ${JSON.stringify(repo)} });
@@ -293,12 +296,31 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
 
          await api.invoke('sessions.send', {
            id: created.id,
-           text: 'Run the shell command: echo atlas-ready. Then reply with exactly the word DONE and nothing else.',
+           // AskUserQuestion rather than a shell command: a Bash call can be auto-allowed by a
+           // permission rule the machine already has, and then nothing ever reaches canUseTool.
+           // A question for the user always does, and it has no side effects.
+           text: 'Use the AskUserQuestion tool to ask me whether to review this repo for bugs or for style. Ask first, before anything else.',
          });
 
          // The approval parks until someone answers it. Answering it is the round trip under test.
-         const approval = await until(async () => (await api.invoke('sessions.pending'))[0]);
-         await api.invoke('sessions.answer', { approvalId: approval.id, decision: 'allow' });
+         const approval = await until(async () => {
+           const detail = await api.invoke('sessions.get', { id: created.id });
+           lastSeen = {
+             state: detail.session.state,
+             auth: detail.authLabel,
+             transcript: detail.transcript.map((e) => e.kind + ': ' + String(e.text ?? e.summary ?? '').slice(0, 120)),
+           };
+           return (await api.invoke('sessions.pending'))[0];
+         });
+         // Answered the way the UI answers it: the choice is filled into the tool's own input, so
+         // the model receives a decision rather than an empty question.
+         const picked = (approval.questions ?? []).reduce(
+           (answers, q) => ({ ...answers, [q.question]: q.options[0].label }),
+           {},
+         );
+         await api.invoke('sessions.answer', {
+           approvalId: approval.id, decision: 'allow', answers: picked,
+         });
 
          const finished = await until(async () => {
            const detail = await api.invoke('sessions.get', { id: created.id });
@@ -311,7 +333,8 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
          await api.invoke('sessions.interrupt', { id: created.id });
          const afterInterrupt = await api.invoke('sessions.get', { id: created.id });
 
-         await api.invoke('sessions.send', { id: created.id, text: 'Never mind. What shell command did you run earlier?' });
+         // The resume test: it can only answer this from the conversation it was interrupted in.
+         await api.invoke('sessions.send', { id: created.id, text: 'Stop counting. Which two options did you offer me in your question earlier? Name them.' });
          const resumed = await until(async () => {
            const detail = await api.invoke('sessions.get', { id: created.id });
            return detail.session.state === 'idle' ? detail : null;
@@ -326,7 +349,10 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
            usage: resumed.session.usage,
            stateAfterInterrupt: afterInterrupt.session.state,
            transcript: resumed.transcript.map(say),
-           recalledTheCommand: resumed.transcript.some((e) => e.kind === 'assistant' && /echo/.test(e.text)),
+           picked,
+           recalledTheQuestion: resumed.transcript.some(
+             (e) => e.kind === 'assistant' && /bug/i.test(e.text) && /style/i.test(e.text),
+           ),
          };
        })()`,
     )
@@ -337,7 +363,7 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
       Boolean(result.sdkSessionId) &&
       usage.numTurns >= 2 &&
       usage.totalCostUsd > 0 &&
-      result.recalledTheCommand === true
+      result.recalledTheQuestion === true
     app.exit(ok ? 0 : 1)
   } catch (error) {
     console.error('session smoke failed', error)

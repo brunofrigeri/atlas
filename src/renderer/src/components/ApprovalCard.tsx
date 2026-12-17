@@ -19,7 +19,10 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }): JSX.E
 
   const questions = approval.questions ?? []
   const isQuestion = questions.length > 0
-  const answered = questions.every((q) => choices[q.header] !== undefined)
+  // Keyed by the question *text*, not the header: that is the key `AskUserQuestion` reads its
+  // answers under. Keyed by header, the tool sees no answer at all and the model is told the
+  // question was dismissed — which is what the first real session reported.
+  const answered = questions.every((q) => choices[q.question] !== undefined)
 
   async function answer(decision: 'allow' | 'deny'): Promise<void> {
     setBusy(true)
@@ -45,14 +48,14 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }): JSX.E
       {isQuestion ? (
         <>
           {questions.map((q) => (
-            <div key={q.header} className="ask">
+            <div key={q.question} className="ask">
               <div className="q">{q.question}</div>
               <div className="opts">
                 {q.options.map((option) => (
                   <button
                     key={option.label}
-                    className={choices[q.header] === option.label ? 'opt on' : 'opt'}
-                    onClick={() => setChoices((prev) => ({ ...prev, [q.header]: option.label }))}
+                    className={choices[q.question] === option.label ? 'opt on' : 'opt'}
+                    onClick={() => setChoices((prev) => ({ ...prev, [q.question]: option.label }))}
                   >
                     <span className="nm">{option.label}</span>
                     <span className="muted">{option.description}</span>

@@ -41,8 +41,8 @@ done — one clean, one with uncommitted work so the gate holds — and prints w
 with a PNG per screen in `--shots`. **Always point `ATLAS_HOME` somewhere disposable**: it writes
 real rows and creates real worktrees.
 
-A real session, end to end — **this one spends real tokens** (a few cents), which is why it is not
-part of `pnpm test`:
+A real session, end to end — **this one spends real tokens** (about $0.40 on Opus, nearly all of it
+the first turn's cache write), which is why it is not part of `pnpm test`:
 
 ```bash
 pnpm build
@@ -50,10 +50,14 @@ REPO=$(node scripts/make-fixture-repo.mjs)
 ATLAS_HOME=$(mktemp -d) pnpm exec electron . --session-smoke="$REPO"
 ```
 
-It starts a project session, asks for one shell command, answers the approval that parks on
+It starts a project session, has the model ask a question, answers the approval that parks on
 `canUseTool`, interrupts the next turn mid-flight, resumes, and checks that the conversation
 continued rather than restarted. It exits non-zero unless the SDK session id, two turns of usage, a
-non-zero cost and the recalled command are all there.
+non-zero cost and the recalled question are all there.
+
+It asks a question rather than running a shell command on purpose: a `Bash` call can be auto-allowed
+by a permission rule the machine already has, and then nothing ever reaches `canUseTool` — which is
+exactly how the first run of this passed through the approval path without testing it.
 
 Credentials come from the environment the app inherits, per project (`.atlas/config.json` → `env`).
 The chat header names which one a session will use — `Amazon Bedrock — AWS profile x`, `API key`,

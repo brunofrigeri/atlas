@@ -96,6 +96,7 @@ export class SessionRunner {
   private pump: Promise<void> | null = null
   /** Text of the assistant turn being streamed, so a delta never hits the database. */
   private streaming = ''
+  private authLabel = ''
 
   constructor(sessionId: string) {
     this.sessionId = sessionId
@@ -115,6 +116,7 @@ export class SessionRunner {
     const config = readConfig(project.root)
 
     const resolved = await resolveSessionEnv(config?.env ?? {}, { cwd: project.root })
+    this.authLabel = resolved.auth.label
     for (const problem of resolved.problems) {
       this.notice('warn', `${problem.key} could not be resolved: ${problem.reason}`)
     }
@@ -131,6 +133,9 @@ export class SessionRunner {
       permissionMode: session.permissionMode,
       includePartialMessages: true,
       canUseTool: (name, input) => this.ask(name, input),
+      // The subprocess's stderr is the only place a startup failure says anything — a bad
+      // credential, a missing binary, a rejected flag. Without this the session just never speaks.
+      stderr: (data) => console.error(`[claude ${this.sessionId.slice(0, 8)}]`, data.trimEnd()),
       ...(session.model ? { model: session.model } : {}),
       ...(session.role ? { agent: session.role } : {}),
       ...(session.sdkSessionId ? { resume: session.sdkSessionId } : {}),
@@ -265,7 +270,7 @@ export class SessionRunner {
           updateSession(this.sessionId, { sdkSessionId: message.session_id })
           this.notice(
             'info',
-            `${message.model} · ${describeApiKeySource(message.apiKeySource)} · ${message.permissionMode}`,
+            `${message.model} · ${this.credentialLine(message.apiKeySource)} · ${message.permissionMode}`,
           )
           bus.emit({ type: 'session.changed', sessionId: this.sessionId })
         }
@@ -386,6 +391,27 @@ export class SessionRunner {
     bus.emit({ type: 'session.entry', sessionId: this.sessionId, entry: written })
   }
 
+  /**
+   * What the session is authenticating with. `apiKeySource` is about Anthropic API keys only, so on
+   * a cloud provider it says `none` — which is true of API keys and a lie about credentials. Where
+   * it names something, it wins: it is the subprocess's own account of what it chose.
+   */
+  private credentialLine(apiKeySource: string): string {
+    switch (apiKeySource) {
+      case 'ANTHROPIC_API_KEY':
+        return 'API key'
+      case 'apiKeyHelper':
+        return 'apiKeyHelper'
+      case 'oauth':
+      case '/login managed key':
+        return 'this machine’s sign-in'
+      case 'none':
+        return this.authLabel || 'no credential'
+      default:
+        return apiKeySource
+    }
+  }
+
   private notice(level: 'info' | 'warn' | 'error', text: string): void {
     this.append({ kind: 'notice', level, text })
   }
@@ -394,22 +420,6 @@ export class SessionRunner {
     void opts
     updateSession(this.sessionId, { state })
     bus.emit({ type: 'session.changed', sessionId: this.sessionId })
-  }
-}
-
-function describeApiKeySource(source: string): string {
-  switch (source) {
-    case 'ANTHROPIC_API_KEY':
-      return 'API key'
-    case 'apiKeyHelper':
-      return 'apiKeyHelper'
-    case 'oauth':
-    case '/login managed key':
-      return 'this machine’s sign-in'
-    case 'none':
-      return 'no credential'
-    default:
-      return source
   }
 }
 

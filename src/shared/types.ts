@@ -318,7 +318,10 @@ export interface ApprovalAnswer {
   decision: 'allow' | 'deny'
   /** Shown to the model when denied, so it knows why and can try something else. */
   message?: string
-  /** For `AskUserQuestion`: the chosen option labels, keyed by question header. */
+  /**
+   * For `AskUserQuestion`: the chosen option labels, keyed by the question **text** — the key the
+   * tool reads them under. Keyed by anything else the model is told the question was dismissed.
+   */
   answers?: Record<string, string>
 }
 
