@@ -763,6 +763,337 @@ details.grp .inner {
   margin-bottom: 14px;
 }
 
+/* ---------- chat ---------- */
+
+/*
+ * The chat is the one screen that fills the window rather than sitting in a 1020px column: a
+ * conversation with tool output in it needs the width, and the sidebar needs to stay put while the
+ * transcript scrolls.
+ */
+.chat {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.sessions {
+  border-right: 1px solid var(--hair);
+  padding: 16px 14px;
+  overflow: auto;
+  background: var(--sunk);
+}
+
+.sessions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.field.role {
+  margin-bottom: 14px;
+}
+
+.session-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/*
+ * Two lines under a name. A column of blocks, not a grid: the grid version computed a height for
+ * three auto rows and then drew two, clipping the cost line in half.
+ */
+.session-row {
+  display: block;
+  padding: 8px 9px 9px 20px;
+  position: relative;
+  border-radius: 6px;
+  line-height: 1.4;
+  transition: background 140ms ease-out;
+}
+
+.session-row > .dot {
+  position: absolute;
+  left: 9px;
+  top: 14px;
+}
+
+.session-row > * {
+  display: block;
+}
+
+.session-row > .muted,
+.session-row > .muted.mono {
+  font-size: 12px;
+}
+
+.session-row:hover {
+  background: var(--raise);
+}
+
+.session-row.on {
+  background: var(--raise);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.session-row .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.convo {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr) auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.convo-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--hair);
+  min-width: 0;
+}
+
+/*
+ * The head is one line tall, so only the path may shrink. Without this the title wraps to two
+ * lines inside a 40px row and the credential label breaks mid-phrase.
+ */
+.convo-head > * {
+  white-space: nowrap;
+  flex: none;
+}
+
+.convo-head .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 40px;
+}
+
+.convo-head .mode {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.convo-body {
+  overflow: auto;
+  padding: 20px 24px 28px;
+}
+
+.transcript {
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.msg .who {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.msg .text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg.user .text {
+  border-left: 2px solid var(--hair);
+  padding-left: 12px;
+}
+
+/* The cursor is the only moving thing in a transcript, and only while text is arriving. */
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: pulse 600ms ease-in-out infinite alternate;
+}
+
+.tool,
+.thought {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--raise);
+}
+
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 11px;
+  min-width: 0;
+}
+
+.tool-head .mono.muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-body {
+  border-top: 1px solid var(--hair);
+  padding: 9px 11px;
+  overflow: auto;
+  max-height: 340px;
+}
+
+.tool-body pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--muted);
+}
+
+.tool-body pre.out {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hair);
+  color: var(--ink);
+}
+
+.thinking-text {
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+.turn-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.turn-end::before {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--hair);
+}
+
+.turn-end.bad {
+  color: var(--err);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.notice.warn {
+  color: var(--accent);
+}
+
+.notice.error {
+  color: var(--err);
+}
+
+/* An approval has no timer and no default — it sits here until it is answered. */
+.approval {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--raise);
+  padding: 12px 14px;
+  margin-top: 16px;
+  max-width: 780px;
+}
+
+.approval .q {
+  margin-bottom: 8px;
+}
+
+.approval pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--sunk);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.approval .acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.approval .opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.approval .opt {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+
+.approval .opt.on {
+  border-color: var(--accent);
+  background: var(--sunk);
+}
+
+.approval .ask + .ask {
+  margin-top: 12px;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 12px;
+  align-items: end;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--hair);
+  background: var(--sunk);
+}
+
+.composer textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  resize: vertical;
+  min-height: 42px;
+}
+
+.composer textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.composer-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
 /* ---------- M0 scaffolding only ---------- */
 
 .stub {

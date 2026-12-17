@@ -72,6 +72,16 @@ export function useLiveInvalidation(): void {
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           void client.invalidateQueries({ queryKey: ['projects.list'] })
           break
+        case 'session.changed':
+        case 'session.usage':
+          // A session's own state and usage, and the counts the ticket and project rows show. The
+          // transcript is deliberately absent: it arrives as appends, not as a refetch
+          // (`session-stream.ts`).
+          void client.invalidateQueries({ queryKey: ['sessions.get'] })
+          void client.invalidateQueries({ queryKey: ['sessions.list'] })
+          void client.invalidateQueries({ queryKey: ['projects.get'] })
+          void client.invalidateQueries({ queryKey: ['subProjects.get'] })
+          break
         default:
           break
       }

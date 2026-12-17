@@ -41,6 +41,24 @@ done — one clean, one with uncommitted work so the gate holds — and prints w
 with a PNG per screen in `--shots`. **Always point `ATLAS_HOME` somewhere disposable**: it writes
 real rows and creates real worktrees.
 
+A real session, end to end — **this one spends real tokens** (a few cents), which is why it is not
+part of `pnpm test`:
+
+```bash
+pnpm build
+REPO=$(node scripts/make-fixture-repo.mjs)
+ATLAS_HOME=$(mktemp -d) pnpm exec electron . --session-smoke="$REPO"
+```
+
+It starts a project session, asks for one shell command, answers the approval that parks on
+`canUseTool`, interrupts the next turn mid-flight, resumes, and checks that the conversation
+continued rather than restarted. It exits non-zero unless the SDK session id, two turns of usage, a
+non-zero cost and the recalled command are all there.
+
+Credentials come from the environment the app inherits, per project (`.atlas/config.json` → `env`).
+The chat header names which one a session will use — `Amazon Bedrock — AWS profile x`, `API key`,
+`This machine's claude sign-in` — and never the value.
+
 ## Native module gotcha
 
 `better-sqlite3` is native, so its binary must match **Electron's** ABI, not your system Node's.

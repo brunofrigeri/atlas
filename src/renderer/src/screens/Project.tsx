@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { SubProjectStatus, SubProjectSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { Modal } from '../components/Modal'
@@ -22,8 +22,8 @@ import {
 /**
  * Project (SPEC §3): the usage strip, sub-projects grouped by status, and the one-off tickets.
  *
- * The open-PR review queue and project sessions belong here too (M4.5 and M2); they are not drawn
- * as empty sections in the meantime, because an empty section reads as "none" rather than "not yet".
+ * The open-PR review queue belongs here too (M4.5); it is not drawn as an empty section in the
+ * meantime, because an empty section reads as "none" rather than "not yet".
  */
 export function Project(): JSX.Element {
   const { projectId = '' } = useParams()
@@ -134,6 +134,21 @@ export function Project(): JSX.Element {
           ))}
         </div>
       )}
+
+      <div className="sect">
+        <div className="sect-h">
+          <h2>Project sessions</h2>
+          <span>no branch, no worktree — the main checkout</span>
+          <span className="spacer" />
+          <Link className="btn sm" to={`/p/${project.id}/sessions`}>
+            Open
+          </Link>
+        </div>
+        <div className="muted">
+          For reading the repo and planning. They start in plan mode, so nothing lands on a branch
+          by accident.
+        </div>
+      </div>
 
       {newSubProject && (
         <NewSubProjectDialog projectId={project.id} onClose={() => setNewSubProject(false)} />

@@ -184,15 +184,26 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          await wait(600);
          const heldScreen = text();
 
+         // The chat screen, with a session created but nothing sent: creating one costs nothing,
+         // and this is the only check that the screen lays out before any token is spent.
+         const session = await window.atlas.invoke('sessions.create', {
+           projectId: project.id, title: 'reading the repo',
+         });
+         location.hash = '#/p/' + project.id + '/sessions?session=' + session.id;
+         await wait(600);
+         const chatScreen = text();
+
          const removal = await window.atlas.invoke('tickets.markDone', { id: ticket.id });
          await wait(600);
          return {
            branch: ticket.branch, removal, heldResult, projectsScreen, projectScreen, subScreen,
-           heldScreen, after: text(),
+           heldScreen, chatScreen, after: text(),
+           session: { state: session.state, mode: session.permissionMode, kind: session.targetKind },
            hashes: {
              projects: '#/projects',
              project: '#/p/' + project.id,
              'sub-project': '#/p/' + project.id + '/s/' + sub.id,
+             chat: '#/p/' + project.id + '/sessions?session=' + session.id,
              today: '#/',
            },
          };
@@ -205,11 +216,37 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
     if (shots) {
       const dir = shots.slice('--shots='.length)
       mkdirSync(dir, { recursive: true })
+      // `capturePage` returns the last composited frame, and a window nobody has shown composites
+      // once and then stops — which is how every screenshot of a run came out as the first screen
+      // while the DOM underneath was right.
+      window.show()
+      let previous: Buffer | null = null
       for (const [name, hash] of Object.entries(result.hashes as Record<string, string>)) {
-        await window.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`)
-        await new Promise((done) => setTimeout(done, 500))
-        const image = await window.webContents.capturePage()
-        writeFileSync(join(dir, `${name}.png`), image.toPNG())
+        // Navigate through the router, not by assigning `location.hash`. A hash assignment that
+        // only differs in its query string does not always fire `hashchange`, and the screenshot
+        // then shows the previous screen — which is worse than no screenshot, because it looks
+        // like a layout bug in whatever screen was still painted.
+        const at = await window.webContents.executeJavaScript(
+          `(async () => {
+             window.__atlasNavigate(${JSON.stringify(hash.replace(/^#/, ''))});
+             await new Promise((r) => setTimeout(r, 700));
+             // Deliberately no requestAnimationFrame here: a window that is not frontmost has its
+             // animation frames throttled to a stop, and waiting for one hangs the run forever.
+             return { hash: location.hash, text: document.querySelector('.body')?.innerText?.slice(0, 50) };
+           })()`,
+        )
+        console.log(`shot ${name}`, JSON.stringify(at))
+
+        // A window that is not frontmost hands back its last composited frame, which is the screen
+        // *before* this one — so every shot came out one navigation behind. Capturing until the
+        // frame actually changes is the only version of this that does not depend on timing.
+        let image = await window.webContents.capturePage()
+        for (let tries = 0; tries < 8 && sameFrame(image.toPNG(), previous); tries++) {
+          await new Promise((done) => setTimeout(done, 200))
+          image = await window.webContents.capturePage()
+        }
+        previous = image.toPNG()
+        writeFileSync(join(dir, `${name}.png`), previous)
       }
     }
     app.exit(0)
@@ -306,6 +343,11 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
     console.error('session smoke failed', error)
     app.exit(1)
   }
+}
+
+/** Two captures of the same screen are byte-identical; two different screens never are. */
+function sameFrame(next: Buffer, previous: Buffer | null): boolean {
+  return previous !== null && next.length === previous.length && next.equals(previous)
 }
 
 app.on('window-all-closed', () => {

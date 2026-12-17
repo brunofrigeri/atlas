@@ -3,6 +3,8 @@ import { createHashRouter, NavLink, Outlet, RouterProvider, useNavigate } from '
 import { invoke, useAtlasEvents, useCommand } from './bridge'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient, useLiveInvalidation } from './data'
+import { useSessionEvents } from './session-stream'
+import { Chat } from './screens/Chat'
 import { Project } from './screens/Project'
 import { Projects } from './screens/Projects'
 import { SubProject } from './screens/SubProject'
@@ -53,8 +55,19 @@ function Shell(): JSX.Element {
   const [ready, setReady] = useState(false)
   const navigate = useNavigate()
 
+  // The smoke run drives the app through the router rather than through `location.hash`: a hash
+  // that differs only in its query string does not reliably fire `hashchange`, so the screen would
+  // not change under the screenshot. Harmless in a normal run; nothing in the UI calls it.
+  useEffect(() => {
+    ;(window as unknown as { __atlasNavigate?: (to: string) => void }).__atlasNavigate = (to) =>
+      navigate(to)
+  }, [navigate])
+
   useAtlasEvents(() => setReady(true))
   useLiveInvalidation()
+  // Mounted once, in the shell: a transcript must keep arriving while you are on another screen,
+  // or coming back to a running session would show a hole where the turn was.
+  useSessionEvents()
 
   // Back navigation (SPEC §3): the PR screen is reachable from anywhere and belongs nowhere in the
   // hierarchy, so a breadcrumb alone cannot get you home.
@@ -152,10 +165,11 @@ const router = createHashRouter([
       { path: 'projects', element: <Projects /> },
       { path: 'p/:projectId', element: <Project /> },
       { path: 'p/:projectId/s/:subId', element: <SubProject /> },
-      {
-        path: 'p/:projectId/s/:subId/t/:ticketId',
-        element: <Stub title="Sub-ticket chat" milestone="M2" />,
-      },
+      { path: 'p/:projectId/s/:subId/t/:ticketId', element: <Chat /> },
+      // A one-off ticket has no sub-project, and a project session has no ticket at all. Same
+      // screen, fewer path segments — the chat does not care how you reached it.
+      { path: 'p/:projectId/t/:ticketId', element: <Chat /> },
+      { path: 'p/:projectId/sessions', element: <Chat /> },
       { path: 'prs', element: <Stub title="Pull requests" milestone="M4.5" /> },
       { path: 'skills', element: <Stub title="Agents & skills" milestone="M5" /> },
       { path: 'doc/:docId', element: <Stub title="Document reader" milestone="M3" /> },

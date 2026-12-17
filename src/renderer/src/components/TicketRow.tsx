@@ -1,4 +1,5 @@
 import { useState, type JSX } from 'react'
+import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { TicketSummary } from '@shared/types'
 import { invoke } from '../bridge'
@@ -66,7 +67,14 @@ export function TicketRow({
       <div className="row r-tkt">
         <span className={dotClass(ticket, held || broken)} />
         <span className="mono">{ticket.key}</span>
-        <span className={ticket.status === 'not_started' ? 'muted' : 'nm'}>{ticket.title}</span>
+        {/* The title opens the chat. A sub-ticket *is* its conversation, so the row's main label
+            should go there rather than to a detail page that only repeats the row. */}
+        <Link
+          className={ticket.status === 'not_started' ? 'muted' : 'nm'}
+          to={chatPath(projectId, ticket)}
+        >
+          {ticket.title}
+        </Link>
         <span className="br mono" title={worktree?.path ?? ticket.branch}>
           {where}
         </span>
@@ -139,6 +147,13 @@ export function TicketRow({
       )}
     </>
   )
+}
+
+/** A sub-ticket under a sub-project keeps the sub-project in its path; a one-off has none. */
+function chatPath(projectId: string, ticket: TicketSummary): string {
+  return ticket.subProjectId
+    ? `/p/${projectId}/s/${ticket.subProjectId}/t/${ticket.id}`
+    : `/p/${projectId}/t/${ticket.id}`
 }
 
 function dotClass(ticket: TicketSummary, bad: boolean): string {
