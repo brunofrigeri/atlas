@@ -261,6 +261,19 @@ export interface ContextProposal {
   existingBody?: string
 }
 
+/**
+ * A document an engineer ticked for a sub-project, beyond what its scopes give it. When
+ * `sourceProjectId` is another project, the document is injected as read-only text — never as a
+ * directory the session may edit.
+ */
+export interface ContextExtra {
+  subProjectId: string
+  sourceProjectId: string
+  sourceProjectName: string
+  docId: string
+  addedAt: string
+}
+
 /** What a session was given at the start of a turn, so the inspector can show it. */
 export interface ContextInjection {
   sources: { id: string; scope: ContextScope; title: string; size: number }[]

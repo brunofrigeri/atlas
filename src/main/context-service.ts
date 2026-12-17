@@ -84,6 +84,11 @@ export function injectionForSession(sessionId: string): ContextInjection {
   )
 }
 
+/** Every project's documents, for the picker's cross-project list. */
+export function allDocs(): ContextDocSummary[] {
+  return listProjectRoots().flatMap((project) => listContextDocs(project.id))
+}
+
 export function proposals(projectId?: string): ContextProposal[] {
   return listPendingProposals(projectId)
 }

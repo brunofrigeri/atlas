@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SubProjectStatus } from '@shared/types'
 import { invoke } from '../bridge'
+import { ContextPicker } from '../components/ContextPicker'
 import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
@@ -141,6 +142,8 @@ export function SubProject(): JSX.Element {
         )}
       </div>
 
+      <ExtraContext subProjectId={subProject.id} projectId={projectId} />
+
       {newTicket && projectDetail && (
         <NewTicketDialog
           projectId={projectId}
@@ -148,6 +151,72 @@ export function SubProject(): JSX.Element {
           config={projectDetail.config}
           baseCandidates={tickets}
           onClose={() => setNewTicket(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * What this sub-project's sessions are given beyond their own scopes (SPEC §8).
+ *
+ * On the sub-project screen rather than in the chat: the choice belongs to the work, and every
+ * session under it inherits the same list — which is the whole point of a workstream sharing context.
+ */
+function ExtraContext({
+  subProjectId,
+  projectId,
+}: {
+  subProjectId: string
+  projectId: string
+}): JSX.Element {
+  const [picking, setPicking] = useState(false)
+  const { data } = useCommandQuery('context.extras', { subProjectId })
+  const extras = data ?? []
+
+  return (
+    <div className="sect">
+      <div className="sect-h">
+        <h2>Extra context</h2>
+        <span>given to every session here, on top of its own scopes</span>
+        <span className="spacer" />
+        <button className="btn sm" onClick={() => setPicking(true)}>
+          Choose…
+        </button>
+      </div>
+
+      {extras.length === 0 ? (
+        <div className="muted">
+          Nothing extra. These sessions already get the project document, this sub-project's, their
+          own ticket's, and any matching topics.
+        </div>
+      ) : (
+        extras.map((extra) => (
+          <Link
+            key={`${extra.sourceProjectId}:${extra.docId}`}
+            className="row r-doc"
+            to={`/p/${extra.sourceProjectId}/doc/${encodeURIComponent(extra.docId)}`}
+          >
+            <div>
+              <div className="nm">{extra.docId.split('/').pop()}</div>
+              <div className="mono muted">{extra.docId}</div>
+            </div>
+            <div className="muted">
+              {extra.sourceProjectId === projectId ? 'this project' : extra.sourceProjectName}
+            </div>
+            <div className="muted">
+              {extra.sourceProjectId === projectId ? '' : 'read-only'}
+            </div>
+            <div className="go">›</div>
+          </Link>
+        ))
+      )}
+
+      {picking && (
+        <ContextPicker
+          subProjectId={subProjectId}
+          projectId={projectId}
+          onClose={() => setPicking(false)}
         />
       )}
     </div>

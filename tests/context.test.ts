@@ -16,6 +16,7 @@ const home = mkdtempSync(join(tmpdir(), 'atlas-home-'))
 process.env.ATLAS_HOME = home
 
 const docs = await import('../src/main/context/docs')
+const extras = await import('../src/main/context/extras')
 const indexSync = await import('../src/main/context/index-sync')
 const injection = await import('../src/main/context/injection')
 const proposals = await import('../src/main/context/proposals')
@@ -211,6 +212,55 @@ describe('proposals', () => {
     proposals.rejectProposal(proposal.id)
     expect(docs.readDoc(root, 'topic', 'rejected-topic')).toBeNull()
     expect(proposals.pendingProposalCount(projectId)).toBe(0)
+  })
+})
+
+describe('the picker', () => {
+  it('adds a chosen document to the sub-project’s sessions, labelled by its project', async () => {
+    const sub = insertSubProject({ projectId, title: 'Picker', key: null })
+    const ticket = await createTicket({
+      projectId,
+      subProjectId: sub.id,
+      title: 'Picker ticket',
+      key: 'SCHED-7100',
+      baseType: 'branch',
+      createWorktree: true,
+    })
+    const session = createSession({ projectId, ticketId: ticket.id, title: 'picked' })
+
+    // A topic no scope would give this ticket: it names another ticket in `appliesTo`.
+    docs.writeDoc(root, {
+      id: 'contexts/topics/borrowed.md',
+      scope: 'topic',
+      title: 'Borrowed',
+      links: [],
+      tags: [],
+      appliesTo: ['SCHED-9999'],
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      updatedBy: 'A',
+      body: 'Only reachable through the picker.',
+    })
+
+    const before = new SessionContext(session)
+    expect(before.firstTurnBlock().text).not.toContain('Only reachable through the picker.')
+
+    extras.setExtras(sub.id, [{ sourceProjectId: projectId, docId: 'contexts/topics/borrowed.md' }])
+
+    const after = new SessionContext(session)
+    const block = after.firstTurnBlock()
+    expect(block.text).toContain('Only reachable through the picker.')
+    expect(block.injection.sources.map((source) => source.id)).toContain(
+      'contexts/topics/borrowed.md',
+    )
+  })
+
+  it('replaces the set rather than adding to it', () => {
+    const sub = insertSubProject({ projectId, title: 'Replace', key: null })
+    extras.setExtras(sub.id, [{ sourceProjectId: projectId, docId: 'contexts/project.md' }])
+    extras.setExtras(sub.id, [{ sourceProjectId: projectId, docId: 'contexts/topics/borrowed.md' }])
+    expect(extras.listExtras(sub.id).map((extra) => extra.docId)).toEqual([
+      'contexts/topics/borrowed.md',
+    ])
   })
 })
 

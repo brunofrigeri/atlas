@@ -63,6 +63,18 @@ Credentials come from the environment the app inherits, per project (`.atlas/con
 The chat header names which one a session will use — `Amazon Bedrock — AWS profile x`, `API key`,
 `This machine's claude sign-in` — and never the value.
 
+## Context documents
+
+Each project keeps its shared context as markdown in `<repo>/.atlas/contexts` — `project.md`,
+`subprojects/<slug>.md`, `tickets/<KEY>.md`, `topics/<slug>.md`. **The files are the truth**; the
+SQLite tables are an index rebuilt from them on boot, on project add and whenever a file changes, so
+editing one in your editor is as valid as a session writing it. If a search looks stale, the Reindex
+button on the project screen rebuilds that project from disk.
+
+Sessions read and write them through three tools (`context_write`, `context_read`,
+`context_search`). Writes to `ticket` and `subproject` scope land immediately; `project` and `topic`
+become a proposal on the project screen, and nothing is written until it is accepted.
+
 ## Native module gotcha
 
 `better-sqlite3` is native, so its binary must match **Electron's** ABI, not your system Node's.

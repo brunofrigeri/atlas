@@ -209,6 +209,24 @@ const MIGRATIONS: Array<{ name: string; sql: string }> = [
       CREATE INDEX idx_context_proposals_project ON context_proposals(project_id, state);
     `,
   },
+  {
+    name: '004_context_extras',
+    sql: `
+      -- Documents an engineer ticked for a sub-project's sessions, on top of what the scopes already
+      -- entitle them to (SPEC §8). Owned by the sub-project rather than by a session: the choice is
+      -- about a piece of work, and it has to outlive the session that was open when it was made.
+      --
+      -- source_project_id may differ from project_id: a cross-project source. It is read as text and
+      -- never as a writable directory, so no row here can widen what a session may edit.
+      CREATE TABLE context_extras (
+        sub_project_id    TEXT NOT NULL REFERENCES sub_projects(id) ON DELETE CASCADE,
+        source_project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        doc_id            TEXT NOT NULL,
+        added_at          TEXT NOT NULL,
+        PRIMARY KEY (sub_project_id, source_project_id, doc_id)
+      );
+    `,
+  },
 ]
 
 function applyMigrations(db: Db): number {

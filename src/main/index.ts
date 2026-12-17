@@ -212,6 +212,11 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
            title: 'My Agenda',
            body: 'The all-day band is fixed at 48px; timed blocks are duration-proportional below it.',
          });
+         await window.atlas.invoke('context.setExtras', {
+           subProjectId: sub.id,
+           picks: [{ sourceProjectId: project.id, docId: 'contexts/project.md' }],
+         });
+         const extras = await window.atlas.invoke('context.extras', { subProjectId: sub.id });
          const docs = await window.atlas.invoke('context.list', { projectId: project.id });
          const hits = await window.atlas.invoke('context.search', { projectId: project.id, query: 'rollover' });
          const injected = await window.atlas.invoke('context.forSession', { sessionId: session.id });
@@ -226,6 +231,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
            context: {
              docs: docs.map((d) => d.id + ' [' + d.scope + ']'),
              hits: hits.map((h) => h.id),
+             extras: extras.map((e) => e.docId + ' from ' + e.sourceProjectName),
              injected,
            },
            session: { state: session.state, mode: session.permissionMode, kind: session.targetKind },

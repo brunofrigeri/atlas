@@ -5,6 +5,7 @@ import { DB_PATH, getSchemaVersion, openDb } from './db'
 import { copyCandidates } from './project-config'
 import {
   accept,
+  allDocs,
   appendDoc,
   injectionForSession,
   getDoc,
@@ -30,6 +31,7 @@ import {
   requireSubProject,
   updateSubProject,
 } from './store/sub-projects'
+import { listExtras, setExtras } from './context/extras'
 import { answerApproval, getRunner } from './agent/session-runner'
 import { listRoles } from './agent/roles'
 import {
@@ -242,6 +244,9 @@ const handlers: Handlers = {
   'context.append': (input) => appendDoc(input),
   'context.forSession': ({ sessionId }) => injectionForSession(sessionId),
   'context.proposals': ({ projectId }) => proposals(projectId),
+  'context.extras': ({ subProjectId }) => listExtras(subProjectId),
+  'context.setExtras': ({ subProjectId, picks }) => setExtras(subProjectId, picks),
+  'context.allDocs': () => allDocs(),
   'context.accept': ({ id }) => accept(id),
   'context.reject': ({ id }) => reject(id),
 }

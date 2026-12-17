@@ -3,6 +3,8 @@ import { requireProject } from '../store/projects'
 import { getSubProject } from '../store/sub-projects'
 import { getTicket } from '../store/tickets'
 import { readAllDocs } from './docs'
+import { extraSources } from './extras'
+import type { ExtraSource } from './injection'
 import {
   changedSince,
   describeInjection,
@@ -25,11 +27,14 @@ export class SessionContext {
   readonly target: ContextToolTarget
   /** Document id → the `updatedAt` this session has been shown. */
   private readonly seen = new Map<string, string>()
+  /** The sub-project whose picker choices apply, when the session belongs to one. */
+  private readonly subProjectId: string | null
 
   constructor(session: Session) {
     const project = requireProject(session.projectId)
     const ticket = session.ticketId ? getTicket(session.ticketId) : null
     const subProject = ticket?.subProjectId ? getSubProject(ticket.subProjectId) : null
+    this.subProjectId = subProject?.id ?? null
 
     this.target = {
       projectId: project.id,
@@ -48,9 +53,17 @@ export class SessionContext {
     const docs = selectDocs(readAllDocs(this.target.projectRoot), this.target)
     for (const doc of docs) this.seen.set(doc.id, doc.updatedAt)
 
-    const block = renderContextBlock(docs)
+    // The picker's extras ride along in the system prompt only. They are deliberately not tracked
+    // in `seen`: a document from another project is a reference someone chose, not a sibling's
+    // running commentary, and re-sending it every time it changes is not what was asked for.
+    const extras = this.extras()
+    const block = renderContextBlock(docs, extras)
     const text = [block, renderRoutingRules()].filter(Boolean).join('\n\n')
-    return { text, injection: describeInjection(docs) }
+    return { text, injection: describeInjection(docs, extras) }
+  }
+
+  extras(): ExtraSource[] {
+    return this.subProjectId ? extraSources(this.subProjectId) : []
   }
 
   /**

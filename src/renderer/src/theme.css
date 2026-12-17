@@ -1269,6 +1269,23 @@ details.grp .inner {
   color: var(--muted);
 }
 
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+  cursor: pointer;
+}
+
+.pick .mono {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 44%;
+}
+
 .ctx-source {
   display: flex;
   align-items: center;

@@ -14,6 +14,7 @@ import type {
   ApprovalAnswer,
   ContextDoc,
   ContextDocSummary,
+  ContextExtra,
   ContextInjection,
   ContextProposal,
   ContextScope,
@@ -204,6 +205,14 @@ export interface Commands {
   'context.forSession': [{ sessionId: string }, ContextInjection]
   /** `projectId` omitted means every project — the badge in the shell. */
   'context.proposals': [{ projectId?: string }, ContextProposal[]]
+  /** The picker, per sub-project. `set` replaces the whole set. */
+  'context.extras': [{ subProjectId: string }, ContextExtra[]]
+  'context.setExtras': [
+    { subProjectId: string; picks: { sourceProjectId: string; docId: string }[] },
+    void,
+  ]
+  /** Every project's documents, for the picker's cross-project tab. */
+  'context.allDocs': [void, ContextDocSummary[]]
   'context.accept': [{ id: string }, void]
   'context.reject': [{ id: string }, void]
 }
