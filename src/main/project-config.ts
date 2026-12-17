@@ -182,9 +182,10 @@ export async function copyCandidates(
 /**
  * A literal secret in `config.json` is the one thing this file must never hold — `.atlas/` is
  * git-excluded, but an excluded file is still a file someone can commit by hand or copy into a
- * gist. Values must indirect through `${file:…}` or `${env:…}`.
+ * gist. Values must indirect through `${file:…}`, `${env:…}` or `${cmd:…}` (see
+ * `agent/credentials.ts`, which resolves them at session start).
  */
 export function looksLikeLiteralSecret(value: string): boolean {
-  if (value.startsWith('${file:') || value.startsWith('${env:')) return false
+  if (/^\$\{(file|env|cmd):/.test(value)) return false
   return value.length >= 20 && /[A-Za-z0-9_\-+/=]{20,}/.test(value)
 }

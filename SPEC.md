@@ -116,6 +116,17 @@ atlas never calls the model API itself.
 - `canUseTool` → UI approval, may stay pending indefinitely.
 - `includePartialMessages` for streaming deltas.
 - `env` per project, merged over `process.env` (**the SDK replaces env — must spread**).
+- **Credentials are per project, through that `env`.** A session is a `claude` subprocess, so "a
+  different token per project" is a different environment on the spawn, resolved in
+  `src/main/agent/credentials.ts` at session start. Values never sit in `config.json`: they indirect
+  through `${env:NAME}`, `${file:path}` or `${cmd:…}` (atlas's `apiKeyHelper` — a command that
+  prints a token, cached 5 min). A value that fails to resolve is left **unset**, never empty: an
+  empty `ANTHROPIC_API_KEY` still outranks the sign-in it would fall back to. `describeAuth` mirrors
+  Claude Code's documented precedence (cloud provider → `ANTHROPIC_AUTH_TOKEN` → `ANTHROPIC_API_KEY`
+  → `apiKeyHelper` → `CLAUDE_CODE_OAUTH_TOKEN` → profile → the machine's `/login`) so a project can
+  show which credential it will use, by name, before a session spends anything. A project that sets
+  nothing inherits this machine's `claude` sign-in. Note `settingSources` lets a repo's own
+  `.claude/settings.json` `env` block override what we pass — Claude Code's behaviour, not ours.
 - Resume by `sdkSessionId`. On boot, sweep `running|awaiting_permission` → `interrupted`; nothing auto-resumes.
 - `targetKind: 'worktree' | 'project'`. Project sessions default to **plan mode**.
 - Cap live sessions at `maxLiveSessions` (8); refuse beyond with a clear error.
