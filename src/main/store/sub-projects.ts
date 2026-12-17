@@ -174,12 +174,13 @@ export function listSubProjectSummaries(projectId: string): SubProjectSummary[] 
   }))
 }
 
-/** "3 branches off develop", "5 branches off a base ticket", "no branches yet". */
+/** "3 branches off develop", "5 branches, stacked", "no branches yet". */
 function baseLabel(row: SummaryRow): string | null {
   if (row.ticket_count === 0) return null
-  if (row.base_ticket_count > 0) return `${row.ticket_count} branches, stacked`
+  const count = `${row.ticket_count} ${row.ticket_count === 1 ? 'branch' : 'branches'}`
+  if (row.base_ticket_count > 0) return `${count}, stacked`
   const branches = (row.base_branches ?? '').split(',').filter(Boolean)
-  if (branches.length === 1) return `${row.ticket_count} branches off ${branches[0]}`
-  if (branches.length > 1) return `${row.ticket_count} branches off ${branches.length} bases`
-  return `${row.ticket_count} branches`
+  if (branches.length === 1) return `${count} off ${branches[0]}`
+  if (branches.length > 1) return `${count} off ${branches.length} bases`
+  return count
 }

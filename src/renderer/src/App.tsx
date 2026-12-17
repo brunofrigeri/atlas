@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState, type JSX } from 'react'
 import { createHashRouter, NavLink, Outlet, RouterProvider, useNavigate } from 'react-router-dom'
-import type { AtlasEvent } from '@shared/ipc'
 import { invoke, useAtlasEvents, useCommand } from './bridge'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { queryClient, useLiveInvalidation } from './data'
+import { Project } from './screens/Project'
+import { Projects } from './screens/Projects'
+import { SubProject } from './screens/SubProject'
 import { Today } from './screens/Today'
 import { Stub } from './screens/Stub'
 
@@ -43,10 +47,14 @@ function useTheme(): [string, () => void] {
 
 function Shell(): JSX.Element {
   const [theme, toggleTheme] = useTheme()
-  const [lastEvent, setLastEvent] = useState<AtlasEvent | null>(null)
+  // The only thing the chrome says about the event path is whether it has spoken at all. The
+  // session and pending indicators that live here belong to M2, and a running log of event names
+  // is a developer's view, not the product's.
+  const [ready, setReady] = useState(false)
   const navigate = useNavigate()
 
-  useAtlasEvents((event) => setLastEvent(event))
+  useAtlasEvents(() => setReady(true))
+  useLiveInvalidation()
 
   // Back navigation (SPEC §3): the PR screen is reachable from anywhere and belongs nowhere in the
   // hierarchy, so a breadcrumb alone cannot get you home.
@@ -86,10 +94,12 @@ function Shell(): JSX.Element {
 
         <span className="spacer" />
 
-        <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className={lastEvent ? 'dot run' : 'dot idle'} />
-          {lastEvent ? lastEvent.type : 'connecting…'}
-        </span>
+        {!ready && (
+          <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="dot idle" />
+            connecting…
+          </span>
+        )}
         <button className="btn sm" onClick={toggleTheme}>
           {theme === 'dark' ? 'Light' : 'Dark'}
         </button>
@@ -139,9 +149,9 @@ const router = createHashRouter([
     element: <Shell />,
     children: [
       { index: true, element: <Today /> },
-      { path: 'projects', element: <Stub title="Projects" milestone="M1" /> },
-      { path: 'p/:projectId', element: <Stub title="Project" milestone="M1" /> },
-      { path: 'p/:projectId/s/:subId', element: <Stub title="Sub-project" milestone="M1" /> },
+      { path: 'projects', element: <Projects /> },
+      { path: 'p/:projectId', element: <Project /> },
+      { path: 'p/:projectId/s/:subId', element: <SubProject /> },
       {
         path: 'p/:projectId/s/:subId/t/:ticketId',
         element: <Stub title="Sub-ticket chat" milestone="M2" />,
@@ -155,5 +165,9 @@ const router = createHashRouter([
 ])
 
 export function App(): JSX.Element {
-  return <RouterProvider router={router} />
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
 }

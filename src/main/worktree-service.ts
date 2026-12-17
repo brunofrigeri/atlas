@@ -15,6 +15,7 @@ import { copyIntoWorktree, resolveManifest } from './copy-manifest'
 import * as git from './git'
 import { expandHome, readConfig, ensureConfig } from './project-config'
 import { requireProject } from './store/projects'
+import { getSubProject, updateSubProject } from './store/sub-projects'
 import { liveSessionCount, requireTicket, updateTicket } from './store/tickets'
 import {
   deleteWorktree,
@@ -160,6 +161,14 @@ export async function createWorktree(options: CreateOptions): Promise<Worktree> 
 
     const ready = updateWorktree(worktree.id, { state: 'ready', error: null })
     updateTicket(ticket.id, { status: 'in_progress' })
+    // A sub-project with work in a worktree is in progress by definition. Only this one promotion
+    // is automatic; Completed and Archived stay deliberate acts.
+    if (ticket.subProjectId) {
+      const subProject = getSubProject(ticket.subProjectId)
+      if (subProject?.status === 'not_started') {
+        updateSubProject(subProject.id, { status: 'wip' })
+      }
+    }
     step('ready', 'ok', path)
     bus.emit({ type: 'worktree.changed', worktreeId: ready.id, ticketId: ticket.id })
     return ready
@@ -353,12 +362,47 @@ export async function markTicketDone(
   source: 'manual' | 'pr-merged',
 ): Promise<RemovalResult | null> {
   const ticket = requireTicket(ticketId)
-  updateTicket(ticket.id, { status: 'done', statusOverride: source === 'manual' ? 'done' : null })
-  bus.emit({ type: 'ticket.changed', ticketId: ticket.id, projectId: ticket.projectId })
-
   const worktree = getWorktreeByTicket(ticket.id)
-  if (!worktree || worktree.state === 'removed') return null
-  return removeWorktree({ worktreeId: worktree.id })
+  const result =
+    worktree && worktree.state !== 'removed'
+      ? await removeWorktree({ worktreeId: worktree.id })
+      : null
+
+  if (result && !result.ok) {
+    // The gate held. The sub-ticket is blocked, not done — "done · worktree held" is two states in
+    // one string, and the one that needs a human has to be the one the row shows. A manual `done`
+    // override here would also freeze it there, since a hold never counts as progress past one.
+    updateTicket(ticket.id, { status: 'blocked', statusOverride: null })
+  } else {
+    // Done sticks as an override: with the worktree gone there is nothing left to derive it from,
+    // and `not_started` is what the derivation would otherwise conclude.
+    updateTicket(ticket.id, { status: 'done', statusOverride: 'done' })
+  }
+
+  bus.emit({ type: 'ticket.changed', ticketId: ticket.id, projectId: ticket.projectId })
+  if (source === 'pr-merged') bus.emit({ type: 'project.changed', projectId: ticket.projectId })
+  return result
+}
+
+/** The commits a hold is protecting, for the `Show commits` action on a held row. */
+export async function unpushedCommitLog(worktreeId: string): Promise<string[]> {
+  const worktree = requireWorktree(worktreeId)
+  const project = requireProject(worktree.projectId)
+  const config = projectConfig(project.root)
+  return git.unpushedLog(project.root, worktree.branch, config.remote, config.defaultBranch)
+}
+
+/**
+ * `Push & remove`: push the branch, then re-run the gate. This is the one place atlas writes to a
+ * remote, and only because the user pressed the button that says so.
+ */
+export async function pushAndRemove(worktreeId: string): Promise<RemovalResult> {
+  const worktree = requireWorktree(worktreeId)
+  const project = requireProject(worktree.projectId)
+  const config = projectConfig(project.root)
+
+  await git.pushBranch(project.root, config.remote, worktree.branch)
+  return removeWorktree({ worktreeId })
 }
 
 /** Re-run the manifest and overlays on an existing worktree — what `apply.sh <path>` does. */

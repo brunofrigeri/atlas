@@ -26,8 +26,10 @@ import {
   inspectWorktree,
   markTicketDone,
   projectConfig,
+  pushAndRemove,
   reapplyWorktree,
   removeWorktree,
+  unpushedCommitLog,
 } from './worktree-service'
 import { bus } from './bus'
 
@@ -167,6 +169,8 @@ const handlers: Handlers = {
   },
 
   'worktrees.reapply': ({ worktreeId }) => reapplyWorktree(worktreeId),
+  'worktrees.commits': ({ worktreeId }) => unpushedCommitLog(worktreeId),
+  'worktrees.pushAndRemove': ({ worktreeId }) => pushAndRemove(worktreeId),
 
   'worktrees.openInEditor': async ({ path, projectId }) => {
     // The editor command comes from the project's own config; no shell and an argument array mean

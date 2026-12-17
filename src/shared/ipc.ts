@@ -134,6 +134,10 @@ export interface Commands {
     RemovalResult,
   ]
   'worktrees.reapply': [{ worktreeId: string }, Worktree]
+  /** `<short sha> <subject>` per commit the hold is protecting. */
+  'worktrees.commits': [{ worktreeId: string }, string[]]
+  /** Pushes the branch, then re-runs the gate. The only command that writes to a remote. */
+  'worktrees.pushAndRemove': [{ worktreeId: string }, RemovalResult]
   /** Open the worktree (or the main checkout) in the project's configured editor. */
   'worktrees.openInEditor': [{ path: string; projectId: string }, void]
   'shell.reveal': [{ path: string }, void]

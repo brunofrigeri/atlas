@@ -77,6 +77,8 @@ Three different things. Do not merge them.
 
 **Sub-project status** — `not_started` `○` / `wip` `◐` / `completed` `✓` / `archived` `▪`.
 Completed is not deletion: context, documents, history and usage are kept and stay selectable.
+One transition is automatic — `not_started` → `wip` when its first sub-ticket gets a worktree.
+Completed and Archived stay deliberate acts.
 
 **Sub-ticket status** — derived every base-refresh and PR poll, overridable:
 
@@ -91,6 +93,13 @@ Completed is not deletion: context, documents, history and usage are kept and st
 
 Override rule: an override sticks until the derived status moves *further along* the flow, then the
 derived value wins and the override clears. (Without this, an override freezes a ticket forever.)
+`blocked` ranks with `in_progress`, not above it — a transient hold must not clear a deliberate
+`qa` or `done` mark.
+
+`Mark done` that hits the removal gate leaves the sub-ticket **`blocked`, with no override**, not
+`done`: the row has to show the state that needs a human, and a `done` override would freeze it
+there since a hold never counts as progress past one. A removal that succeeds sets `done` *as* an
+override, because with the worktree gone there is nothing left to derive it from.
 
 **Runtime state** — what the session is doing now (`running`, `awaiting approval`, `idle`, `interrupted`,
 `behind N`). Shown as the dot + text on the row, never as the group.

@@ -23,9 +23,23 @@ Smoke test, for CI or after touching the preload:
 pnpm exec electron . --selftest
 ```
 
-It boots, waits for the renderer, calls `health` through the real preload bridge and exits non-zero
-if the bridge is missing, React never mounted, or the database did not open. A broken preload is
-invisible otherwise — the window still paints, it just has no `window.atlas`.
+It boots, waits for the renderer, walks every route, calls `health` through the real preload bridge,
+and exits non-zero if the bridge is missing, React never mounted, a route rendered no heading, or
+the database did not open. A broken preload is invisible otherwise — the window still paints, it
+just has no `window.atlas`.
+
+End-to-end through the real screens, against a throwaway repo and a throwaway database:
+
+```bash
+pnpm build
+REPO=$(node scripts/make-fixture-repo.mjs)
+ATLAS_HOME=$(mktemp -d) pnpm exec electron . --smoke="$REPO" --shots=/tmp/atlas-shots
+```
+
+It adds the repo as a project, creates a sub-project and two sub-tickets with worktrees, marks both
+done — one clean, one with uncommitted work so the gate holds — and prints what each screen renders,
+with a PNG per screen in `--shots`. **Always point `ATLAS_HOME` somewhere disposable**: it writes
+real rows and creates real worktrees.
 
 ## Native module gotcha
 

@@ -254,6 +254,36 @@ export async function rebaseInProgress(path: string): Promise<boolean> {
   return false
 }
 
+/**
+ * The commits a held removal is holding on to, newest first. Shown verbatim, because "2 commits
+ * were never pushed" is only reassuring once you can see which two.
+ */
+export async function unpushedLog(
+  root: string,
+  branch: string,
+  remote: string,
+  defaultBranch: string,
+): Promise<string[]> {
+  const hasUpstream = Boolean(
+    await git(root)
+      .raw(['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`])
+      .catch(() => ''),
+  )
+  const against = hasUpstream ? `${remote}/${branch}` : `${remote}/${defaultBranch}`
+  const out = await git(root)
+    .raw(['log', '--format=%h %s', `${against}..${branch}`])
+    .catch(() => '')
+  return out.split('\n').filter(Boolean)
+}
+
+/**
+ * The only function in atlas that writes to a remote, and it runs only when the user presses
+ * "Push & remove" on a held worktree (SPEC §7.4). Never force, never automatic.
+ */
+export async function pushBranch(root: string, remote: string, branch: string): Promise<void> {
+  await git(root).raw(['push', '--set-upstream', remote, branch])
+}
+
 /** Untracked *and* ignored paths — the candidates for the copy manifest (SPEC §7.1). */
 export async function untrackedCandidates(root: string): Promise<string[]> {
   const out = await git(root).raw([

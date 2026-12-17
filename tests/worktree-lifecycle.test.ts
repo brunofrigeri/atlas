@@ -180,6 +180,7 @@ describe('worktree lifecycle', () => {
     expect(existsSync(worktree.path)).toBe(true)
     expect(getWorktreeByTicket(ticket.id)!.state).toBe('held')
     expect(getTicket(ticket.id)!.status).toBe('blocked')
+    expect(getTicket(ticket.id)!.statusOverride).toBeNull()
   })
 
   it('holds the removal when commits were never pushed, naming the count', async () => {
@@ -222,6 +223,28 @@ describe('worktree lifecycle', () => {
     expect(getWorktreeByTicket(ticket.id)).toBeNull()
     expect(getTicket(ticket.id)!.status).toBe('done')
     expect(git(root, 'branch', '--list', ticket.branch)).toBe('')
+  })
+
+  it('reports blocked, not done, when Mark done hits the gate', async () => {
+    const ticket = await createTicket({
+      projectId: project().id,
+      subProjectId: null,
+      key: 'SCHED-5207',
+      title: 'Recommendations rail',
+      baseType: 'branch',
+      createWorktree: true,
+    })
+    const worktree = getWorktreeByTicket(ticket.id)!
+    writeFileSync(join(worktree.path, 'scratch.txt'), 'not committed\n')
+
+    const result = await markTicketDone(ticket.id, 'manual')
+
+    expect(result?.ok).toBe(false)
+    // "done · worktree held" would be two states in one string. The row shows the one that needs
+    // a human, and no override is left behind to freeze it there.
+    expect(getTicket(ticket.id)!.status).toBe('blocked')
+    expect(getTicket(ticket.id)!.statusOverride).toBeNull()
+    expect(getWorktreeByTicket(ticket.id)!.state).toBe('held')
   })
 
   it('force-removes only when asked, and then takes the branch with it', async () => {

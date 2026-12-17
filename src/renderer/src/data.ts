@@ -1,0 +1,86 @@
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+} from '@tanstack/react-query'
+import { useEffect } from 'react'
+import type { CommandArg, CommandName, CommandResult } from '@shared/ipc'
+import { atlas, invoke } from './bridge'
+
+/**
+ * Server state lives in TanStack Query; the "server" is the main process. One query key per
+ * command + argument, so an invalidation names exactly what changed.
+ */
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Main pushes an event whenever anything changes, so polling would only add noise. What
+      // staleTime does here is stop the refetch-on-mount storm when a screen remounts on navigation.
+      staleTime: 5_000,
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+export function useCommandQuery<N extends CommandName>(
+  name: N,
+  arg: CommandArg<N>,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [name, arg],
+    queryFn: () => invoke(name, arg),
+    enabled: options.enabled ?? true,
+  })
+}
+
+/** A mutation that invalidates the given command names when it succeeds. */
+export function useCommandMutation<N extends CommandName>(
+  name: N,
+  invalidates: CommandName[] = [],
+): UseMutationResult<CommandResult<N>, Error, CommandArg<N>> {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (arg: CommandArg<N>) => invoke(name, arg),
+    onSuccess: () => {
+      for (const key of invalidates) void client.invalidateQueries({ queryKey: [key] })
+    },
+  })
+}
+
+/**
+ * Main → renderer events invalidate the queries they affect. This is the whole live-update story
+ * for M1: no screen polls, and no screen has to know which other screen caused a change.
+ */
+export function useLiveInvalidation(): void {
+  const client = useQueryClient()
+
+  useEffect(() => {
+    return atlas.subscribe((event) => {
+      switch (event.type) {
+        case 'project.changed':
+          void client.invalidateQueries({ queryKey: ['projects.list'] })
+          void client.invalidateQueries({ queryKey: ['projects.get'] })
+          void client.invalidateQueries({ queryKey: ['subProjects.get'] })
+          break
+        case 'ticket.changed':
+        case 'worktree.changed':
+          void client.invalidateQueries({ queryKey: ['projects.get'] })
+          void client.invalidateQueries({ queryKey: ['subProjects.get'] })
+          void client.invalidateQueries({ queryKey: ['projects.list'] })
+          break
+        default:
+          break
+      }
+    })
+  }, [client])
+}
+
+/** The message from a rejected command, with the `[command]` prefix main adds kept intact. */
+export function errorMessage(error: unknown): string {
+  if (!error) return ''
+  return error instanceof Error ? error.message : String(error)
+}
