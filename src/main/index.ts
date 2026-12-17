@@ -200,17 +200,41 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          await wait(600);
          const chatScreen = text();
 
+         // Context (M3): one document at each of two scopes, one pending proposal, and the reader.
+         // Written through the same commands the UI uses, so this also exercises the index.
+         await window.atlas.invoke('context.append', {
+           projectId: project.id, scope: 'project', key: 'project',
+           title: 'Chronos mobile',
+           body: 'Festival time is America/Chicago with a 04:00 day rollover. Never use the device time zone.',
+         });
+         await window.atlas.invoke('context.append', {
+           projectId: project.id, scope: 'subproject', key: sub.slug ?? 'my-agenda',
+           title: 'My Agenda',
+           body: 'The all-day band is fixed at 48px; timed blocks are duration-proportional below it.',
+         });
+         const docs = await window.atlas.invoke('context.list', { projectId: project.id });
+         const hits = await window.atlas.invoke('context.search', { projectId: project.id, query: 'rollover' });
+         const injected = await window.atlas.invoke('context.forSession', { sessionId: session.id });
+         await wait(400);
+         const projectWithContext = text();
+
          const removal = await window.atlas.invoke('tickets.markDone', { id: ticket.id });
          await wait(600);
          return {
            branch: ticket.branch, removal, heldResult, projectsScreen, projectScreen, subScreen,
-           heldScreen, chatScreen, after: text(),
+           heldScreen, chatScreen, projectWithContext, after: text(),
+           context: {
+             docs: docs.map((d) => d.id + ' [' + d.scope + ']'),
+             hits: hits.map((h) => h.id),
+             injected,
+           },
            session: { state: session.state, mode: session.permissionMode, kind: session.targetKind },
            hashes: {
              projects: '#/projects',
              project: '#/p/' + project.id,
              'sub-project': '#/p/' + project.id + '/s/' + sub.id,
              chat: '#/p/' + project.id + '/sessions?session=' + session.id,
+             doc: '#/p/' + project.id + '/doc/' + encodeURIComponent('contexts/project.md'),
              today: '#/',
            },
          };
@@ -239,7 +263,11 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
              await new Promise((r) => setTimeout(r, 700));
              // Deliberately no requestAnimationFrame here: a window that is not frontmost has its
              // animation frames throttled to a stop, and waiting for one hangs the run forever.
-             return { hash: location.hash, text: document.querySelector('.body')?.innerText?.slice(0, 50) };
+             return {
+               hash: location.hash,
+               text: document.querySelector('.body')?.innerText?.slice(0, 220),
+               inspector: document.querySelector('.ctx-inspector summary')?.innerText ?? null,
+             };
            })()`,
         )
         console.log(`shot ${name}`, JSON.stringify(at))

@@ -1118,3 +1118,160 @@ details.grp .inner {
 .kv > div:nth-child(odd) {
   color: var(--muted);
 }
+
+/* ---------- context (M3) ---------- */
+
+/* The scope is the meaning, so it is a word with a colour, not an icon: "project" and "ticket" are
+   different kinds of claim and the reader has to tell them apart at a glance. */
+.chip {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  color: var(--muted);
+  background: var(--sunk);
+  white-space: nowrap;
+}
+
+.chip.project {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--hair));
+}
+
+.chip.subproject {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, var(--hair));
+}
+
+.chip.ticket {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--hair));
+}
+
+.chip.topic {
+  color: var(--purple);
+  border-color: color-mix(in srgb, var(--purple) 40%, var(--hair));
+}
+
+.ctx-search {
+  width: 200px;
+  padding: 5px 9px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ctx-group {
+  margin-top: 10px;
+}
+
+.ctx-group-h {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding-bottom: 2px;
+}
+
+.r-doc {
+  grid-template-columns: minmax(0, 1fr) 150px 92px 12px;
+}
+
+/* The excerpt is one line: a search result that wraps to three pushes the next result off screen. */
+.r-doc .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.doc-body {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--raise);
+  padding: 18px 20px;
+  margin-top: 14px;
+  /* The document is markdown, and is shown as the text it is rather than rendered: these are short
+     paragraphs an engineer may need to copy verbatim into a prompt. */
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.doc-append {
+  width: 100%;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--raise);
+  color: var(--ink);
+  font: inherit;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.doc-append-actions,
+.proposal-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.proposal {
+  border: 1px solid var(--hair);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--raise);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.proposal-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proposal-why {
+  color: var(--muted);
+  padding: 6px 0 2px;
+}
+
+.proposal-body {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  padding: 6px 0;
+}
+
+.proposal-body.dim {
+  color: var(--muted);
+}
+
+.proposal-existing summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ctx-inspector {
+  border-bottom: 1px solid var(--hair);
+  padding: 6px 14px;
+  background: var(--sunk);
+  font-size: 13px;
+}
+
+.ctx-inspector summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.ctx-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0 5px 14px;
+}

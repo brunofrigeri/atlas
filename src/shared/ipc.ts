@@ -14,6 +14,7 @@ import type {
   ApprovalAnswer,
   ContextDoc,
   ContextDocSummary,
+  ContextInjection,
   ContextProposal,
   ContextScope,
   PendingApproval,
@@ -195,6 +196,12 @@ export interface Commands {
     { projectId: string; scope: ContextScope; key: string; body: string; title?: string },
     ContextDoc,
   ]
+  /**
+   * What this session's next turn carries, for the chat's context inspector. Derived from the
+   * session's scopes rather than read back from a running subprocess, so it answers for an idle
+   * session too — which is why the UI labels it "next turn", not "last turn".
+   */
+  'context.forSession': [{ sessionId: string }, ContextInjection]
   /** `projectId` omitted means every project — the badge in the shell. */
   'context.proposals': [{ projectId?: string }, ContextProposal[]]
   'context.accept': [{ id: string }, void]

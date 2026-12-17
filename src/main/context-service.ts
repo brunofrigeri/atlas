@@ -1,6 +1,15 @@
-import type { ContextDoc, ContextDocSummary, ContextProposal, ContextScope } from '@shared/types'
+import type {
+  ContextDoc,
+  ContextDocSummary,
+  ContextInjection,
+  ContextProposal,
+  ContextScope,
+} from '@shared/types'
 import { bus } from './bus'
-import { appendToDoc, readDocById } from './context/docs'
+import { appendToDoc, readAllDocs, readDocById } from './context/docs'
+import { describeInjection, selectDocs } from './context/injection'
+import { SessionContext } from './context/session-context'
+import { requireSession } from './store/sessions'
 import { listContextDocs, rebuildProjectIndex, reindexDoc, searchContextDocs } from './context/index-sync'
 import { acceptProposal, listPendingProposals, rejectProposal } from './context/proposals'
 import { listProjectRoots, requireProject } from './store/projects'
@@ -64,6 +73,15 @@ export function appendDoc(input: {
   reindexDoc(input.projectId, doc)
   bus.emit({ type: 'context.changed', projectId: input.projectId, docId: doc.id })
   return doc
+}
+
+/** What a session's next turn will be given — the chat's context inspector. */
+export function injectionForSession(sessionId: string): ContextInjection {
+  const session = requireSession(sessionId)
+  const context = new SessionContext(session)
+  return describeInjection(
+    selectDocs(readAllDocs(context.target.projectRoot), context.target),
+  )
 }
 
 export function proposals(projectId?: string): ContextProposal[] {

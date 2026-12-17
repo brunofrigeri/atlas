@@ -2,7 +2,9 @@ import { useState, type JSX } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { SubProjectStatus, SubProjectSummary } from '@shared/types'
 import { invoke } from '../bridge'
+import { ContextSection } from '../components/ContextSection'
 import { Modal } from '../components/Modal'
+import { ProposalQueue } from '../components/ProposalQueue'
 import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
@@ -149,6 +151,9 @@ export function Project(): JSX.Element {
           by accident.
         </div>
       </div>
+
+      <ProposalQueue projectId={project.id} />
+      <ContextSection projectId={project.id} />
 
       {newSubProject && (
         <NewSubProjectDialog projectId={project.id} onClose={() => setNewSubProject(false)} />

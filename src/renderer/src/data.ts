@@ -82,6 +82,18 @@ export function useLiveInvalidation(): void {
           void client.invalidateQueries({ queryKey: ['projects.get'] })
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           break
+        case 'context.changed':
+        case 'context.proposed':
+          // The reader, the picker, the search box and the pending badge. `docId` is deliberately
+          // not used to narrow: a rebuild emits one event for a whole project.
+          void client.invalidateQueries({ queryKey: ['context.list'] })
+          void client.invalidateQueries({ queryKey: ['context.get'] })
+          void client.invalidateQueries({ queryKey: ['context.search'] })
+          void client.invalidateQueries({ queryKey: ['context.proposals'] })
+          // The chat's inspector too: what a session's next turn carries changes the moment a
+          // sibling writes, and that is exactly when the number on screen stops being true.
+          void client.invalidateQueries({ queryKey: ['context.forSession'] })
+          break
         default:
           break
       }

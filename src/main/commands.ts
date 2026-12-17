@@ -6,6 +6,7 @@ import { copyCandidates } from './project-config'
 import {
   accept,
   appendDoc,
+  injectionForSession,
   getDoc,
   listDocs,
   proposals,
@@ -239,6 +240,7 @@ const handlers: Handlers = {
   'context.search': ({ projectId, query }) => searchDocs(projectId, query),
   'context.reindex': ({ projectId }) => reindexProject(projectId),
   'context.append': (input) => appendDoc(input),
+  'context.forSession': ({ sessionId }) => injectionForSession(sessionId),
   'context.proposals': ({ projectId }) => proposals(projectId),
   'context.accept': ({ id }) => accept(id),
   'context.reject': ({ id }) => reject(id),

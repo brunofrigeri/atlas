@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PermissionMode, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
@@ -239,6 +239,8 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
         {detail.data && <span className="muted">{detail.data.authLabel}</span>}
       </header>
 
+      <ContextInspector sessionId={sessionId} projectId={session?.projectId ?? ''} />
+
       <div className="convo-body">
         <Transcript entries={stream.entries} partial={stream.partial} />
         {stream.pending.map((approval) => (
@@ -273,5 +275,49 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
         </div>
       </footer>
     </div>
+  )
+}
+
+/** `91 chars`, `1.4k chars`. Rounding a short document to "0k" reads as "nothing", which is worse
+ *  than the number it was hiding. */
+function charCount(chars: number): string {
+  return chars < 1000 ? `${chars} chars` : `${(chars / 1000).toFixed(1)}k chars`
+}
+
+/**
+ * What this session's next turn carries (SPEC §8).
+ *
+ * Collapsed by default and showing the total first: the useful question nine times out of ten is
+ * "how much of my window is this", and only when the answer surprises you do you want the list.
+ */
+function ContextInspector({
+  sessionId,
+  projectId,
+}: {
+  sessionId: string
+  projectId: string
+}): JSX.Element | null {
+  const { data } = useCommandQuery('context.forSession', { sessionId })
+  if (!data || data.sources.length === 0) return null
+
+  return (
+    <details className="ctx-inspector">
+      <summary>
+        Context: {data.sources.length} {data.sources.length === 1 ? 'document' : 'documents'} ·{' '}
+        {charCount(data.totalChars)}
+      </summary>
+      {data.sources.map((source) => (
+        <Link
+          key={source.id}
+          className="ctx-source"
+          to={`/p/${projectId}/doc/${encodeURIComponent(source.id)}`}
+        >
+          <span className={`chip ${source.scope}`}>{source.scope}</span>
+          <span className="nm">{source.title}</span>
+          <span className="spacer" />
+          <span className="muted mono">{charCount(source.size)}</span>
+        </Link>
+      ))}
+    </details>
   )
 }
