@@ -1,0 +1,25 @@
+appId: dev.brunofrigeri.atlas
+productName: Atlas
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+  - '!**/.DS_Store'
+asarUnpack:
+  # better-sqlite3 is a native module: its .node binary must sit on disk, not inside the asar.
+  - '**/*.node'
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  # Local-only build for now: no Developer ID, so skip signing rather than fail.
+  identity: null
+  darkModeSupport: true
+win:
+  target: nsis
+linux:
+  target: AppImage
+  category: Development

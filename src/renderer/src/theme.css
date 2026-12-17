@@ -1,0 +1,271 @@
+/*
+ * Theme tokens — the approved values from the sketch (atlas-mockup/index.html, SPEC §3).
+ * Everything visual reads from these; no component hardcodes a colour.
+ */
+:root {
+  --paper: #f7f6f2;
+  --ink: #1b1b1a;
+  --hair: #e4e2dc;
+  --muted: #6f6c66;
+  --accent: #c8731b;
+  --raise: #ffffff;
+  --sunk: #f1efea;
+  --ok: #3c8c5a;
+  --err: #c24f3a;
+  --info: #3b6ea8;
+  --purple: #6b5ca5;
+  --shadow: 0 8px 24px rgba(27, 27, 26, 0.1), 0 1px 2px rgba(27, 27, 26, 0.06);
+
+  --font-ui: Inter, -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+
+[data-theme='dark'] {
+  --paper: #121212;
+  --ink: #eceae4;
+  --hair: #2a2a28;
+  --muted: #9a978f;
+  --accent: #e08a2e;
+  --raise: #191918;
+  --sunk: #0d0d0d;
+  --ok: #4e9e6a;
+  --err: #d46a55;
+  --info: #5584be;
+  --purple: #8878c3;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+code,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* 140ms ease-out on enter/exit only; streaming text never animates (SPEC §3 visual language). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- app chrome ---------- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.titlebar {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 80px; /* leave room for the traffic lights under hiddenInset */
+  border-bottom: 1px solid var(--hair);
+  background: var(--sunk);
+  -webkit-app-region: drag;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--hair);
+  flex: none;
+}
+
+.wordmark {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.navbtn {
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 6px;
+  transition: background 140ms ease-out;
+}
+
+.navbtn:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+.navbtn.on {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--sunk);
+}
+
+.btn {
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 3px 10px;
+  transition: background 140ms ease-out;
+}
+
+.btn:hover {
+  background: var(--sunk);
+}
+
+.btn.sm {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.page {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 28px 24px 72px;
+}
+
+.page-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.page-head h1 {
+  font-size: 16px;
+}
+
+.page-sub {
+  color: var(--muted);
+  margin-bottom: 22px;
+}
+
+/* status dot: always paired with a word, never a filled badge */
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.run {
+  background: var(--accent);
+  animation: pulse 600ms ease-in-out infinite alternate;
+}
+
+.dot.idle {
+  background: var(--muted);
+  opacity: 0.45;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- M0 scaffolding only ---------- */
+
+.stub {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--raise);
+  padding: 18px 20px;
+  color: var(--muted);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 0;
+}
+
+.kv > div {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.kv > div:nth-child(odd) {
+  color: var(--muted);
+}

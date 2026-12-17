@@ -1,0 +1,53 @@
+# atlas
+
+A desktop workbench for running Claude Agent SDK sessions across repos, worktrees and branches.
+Projects → sub-projects → sub-tickets, one worktree and one chat per sub-ticket.
+
+**[SPEC.md](SPEC.md) is the contract.** It holds every decision; this file only covers running the code.
+
+## Running it
+
+```bash
+pnpm install
+pnpm dev          # Vite dev server + Electron, with HMR in the renderer
+pnpm typecheck    # both tsconfigs (node + web)
+pnpm build        # typecheck, then bundle main/preload/renderer into out/
+pnpm app:build    # build + electron-builder --dir  (dist/mac-arm64/Atlas.app)
+pnpm app:dist     # build + a .dmg
+pnpm test         # vitest
+```
+
+Smoke test, for CI or after touching the preload:
+
+```bash
+pnpm exec electron . --selftest
+```
+
+It boots, waits for the renderer, calls `health` through the real preload bridge and exits non-zero
+if the bridge is missing, React never mounted, or the database did not open. A broken preload is
+invisible otherwise — the window still paints, it just has no `window.atlas`.
+
+## Native module gotcha
+
+`better-sqlite3` is native, so its binary must match **Electron's** ABI, not your system Node's.
+`postinstall` runs `electron-builder install-app-deps`, but that command keeps a `.forge-meta`
+marker and will happily skip a rebuild it thinks it already did — which is what happens when
+something later drops a Node-ABI prebuild in place. If the app dies at boot with
+`NODE_MODULE_VERSION … requires NODE_MODULE_VERSION …`:
+
+```bash
+rm -rf node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3/build
+pnpm exec electron-builder install-app-deps
+```
+
+The same applies after bumping the `electron` major.
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `src/main/` | Main process: window, SQLite + migrations, command handlers, event bus. Node lives here and only here. |
+| `src/preload/` | The narrow `window.atlas` bridge (`invoke`, `subscribe`, `platform`). Built as CommonJS (`index.cjs`) because a sandboxed preload cannot be an ES module. |
+| `src/shared/` | The IPC contract — the one file both processes agree on. |
+| `src/renderer/` | React app. No Node, no remote content, CSP locked to `'self'`. |
+| `~/.atlas/atlas.sqlite` | The database. Migrations are append-only; `PRAGMA user_version` is the schema version. |

@@ -1,0 +1,183 @@
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+
+/**
+ * SQLite lives in ~/.atlas, deliberately outside any repo: deleting a checkout must never delete
+ * the history of what was done in it (SPEC §2).
+ */
+export const ATLAS_HOME = join(homedir(), '.atlas')
+export const DB_PATH = join(ATLAS_HOME, 'atlas.sqlite')
+
+export type Db = Database.Database
+
+/**
+ * Migrations are append-only. Each entry runs once, in order, inside a transaction, and the applied
+ * count is stored in `user_version`. Never edit a shipped migration — add another.
+ */
+const MIGRATIONS: Array<{ name: string; sql: string }> = [
+  {
+    name: '001_init',
+    sql: `
+      CREATE TABLE settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE projects (
+        id              TEXT PRIMARY KEY,
+        name            TEXT NOT NULL,
+        root            TEXT NOT NULL UNIQUE,
+        default_branch  TEXT NOT NULL DEFAULT 'main',
+        remote          TEXT NOT NULL DEFAULT 'origin',
+        worktree_dir    TEXT NOT NULL DEFAULT '.worktrees',
+        branch_prefix   TEXT NOT NULL DEFAULT 'feature/',
+        created_at      TEXT NOT NULL,
+        last_opened_at  TEXT
+      );
+
+      -- Sub-projects: the unit of work inside a project. These carry status; projects do not.
+      CREATE TABLE sub_projects (
+        id          TEXT PRIMARY KEY,
+        project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        key         TEXT,
+        title       TEXT NOT NULL,
+        slug        TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'not_started'
+                      CHECK (status IN ('not_started','wip','completed','archived')),
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        UNIQUE (project_id, slug)
+      );
+
+      -- Sub-tickets. sub_project_id is nullable: a one-off ticket has a branch but no sub-project.
+      CREATE TABLE tickets (
+        id              TEXT PRIMARY KEY,
+        project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        sub_project_id  TEXT REFERENCES sub_projects(id) ON DELETE SET NULL,
+        key             TEXT NOT NULL,
+        title           TEXT NOT NULL,
+        slug            TEXT NOT NULL,
+        branch          TEXT NOT NULL,
+        base_type       TEXT NOT NULL DEFAULT 'branch' CHECK (base_type IN ('branch','ticket')),
+        base_branch     TEXT,
+        base_ticket_id  TEXT REFERENCES tickets(id) ON DELETE SET NULL,
+        status          TEXT NOT NULL DEFAULT 'not_started'
+                          CHECK (status IN ('not_started','in_progress','in_review','qa','done','blocked')),
+        status_override TEXT,
+        status_overridden_at TEXT,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL,
+        UNIQUE (project_id, branch)
+      );
+
+      CREATE INDEX idx_tickets_project ON tickets(project_id);
+      CREATE INDEX idx_tickets_sub_project ON tickets(sub_project_id);
+
+      CREATE TABLE worktrees (
+        id            TEXT PRIMARY KEY,
+        ticket_id     TEXT NOT NULL UNIQUE REFERENCES tickets(id) ON DELETE CASCADE,
+        project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        path          TEXT NOT NULL,
+        branch        TEXT NOT NULL,
+        state         TEXT NOT NULL DEFAULT 'creating'
+                        CHECK (state IN ('creating','ready','held','broken','removing','removed')),
+        held_reason   TEXT,
+        ephemeral     INTEGER NOT NULL DEFAULT 0,
+        copied_files  TEXT,
+        error         TEXT,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      );
+
+      -- A session targets either a worktree or the project's main checkout.
+      CREATE TABLE sessions (
+        id               TEXT PRIMARY KEY,
+        project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        ticket_id        TEXT REFERENCES tickets(id) ON DELETE CASCADE,
+        target_kind      TEXT NOT NULL DEFAULT 'worktree' CHECK (target_kind IN ('worktree','project')),
+        title            TEXT,
+        sdk_session_id   TEXT,
+        cwd              TEXT NOT NULL,
+        model            TEXT,
+        role             TEXT,
+        permission_mode  TEXT NOT NULL DEFAULT 'default',
+        state            TEXT NOT NULL DEFAULT 'idle'
+                           CHECK (state IN ('idle','running','awaiting_permission','interrupted','error','closed')),
+        last_error       TEXT,
+        started_at       TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        ended_at         TEXT
+      );
+
+      CREATE INDEX idx_sessions_project ON sessions(project_id, last_activity_at DESC);
+      CREATE INDEX idx_sessions_ticket ON sessions(ticket_id);
+
+      -- Usage is accumulated per session. lastContextTokens is NOT the sum of input_tokens:
+      -- every turn resends the conversation, so the window figure comes from the latest turn only.
+      CREATE TABLE session_usage (
+        session_id          TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+        input_tokens        INTEGER NOT NULL DEFAULT 0,
+        output_tokens       INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+        total_cost_usd      REAL    NOT NULL DEFAULT 0,
+        num_turns           INTEGER NOT NULL DEFAULT 0,
+        last_context_tokens INTEGER NOT NULL DEFAULT 0,
+        updated_at          TEXT NOT NULL
+      );
+
+      -- Render cache for transcripts. The SDK's own jsonl is the durable copy; losing this is safe.
+      CREATE TABLE session_events (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        seq         INTEGER NOT NULL,
+        kind        TEXT NOT NULL,
+        payload     TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        UNIQUE (session_id, seq)
+      );
+    `,
+  },
+]
+
+function applyMigrations(db: Db): number {
+  const current = db.pragma('user_version', { simple: true }) as number
+  for (let i = current; i < MIGRATIONS.length; i++) {
+    const migration = MIGRATIONS[i]
+    if (!migration) break
+    const run = db.transaction(() => {
+      db.exec(migration.sql)
+      // pragma cannot be parameterised; i + 1 is a loop index, not input.
+      db.pragma(`user_version = ${i + 1}`)
+    })
+    run()
+  }
+  return db.pragma('user_version', { simple: true }) as number
+}
+
+let instance: Db | null = null
+let schemaVersion = 0
+
+export function openDb(): Db {
+  if (instance) return instance
+  mkdirSync(ATLAS_HOME, { recursive: true })
+  const db = new Database(DB_PATH)
+  // WAL so a long-running read never blocks a write; foreign keys are off by default in SQLite.
+  db.pragma('journal_mode = WAL')
+  db.pragma('foreign_keys = ON')
+  schemaVersion = applyMigrations(db)
+  instance = db
+  return db
+}
+
+export function getSchemaVersion(): number {
+  return schemaVersion
+}
+
+export function closeDb(): void {
+  instance?.close()
+  instance = null
+}
