@@ -4,6 +4,8 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { stopAllRunners } from './agent/session-runner'
 import { bus } from './bus'
 import { registerCommands } from './commands'
+import { reindexAllProjects } from './context-service'
+import { stopAllWatchers, watchAllProjects } from './context/watch'
 import { closeDb, DB_PATH, openDb } from './db'
 import { sweepLiveSessions } from './store/sessions'
 
@@ -77,6 +79,11 @@ app.whenReady().then(() => {
   // log, and leave them interrupted — nothing auto-resumes (SPEC §5).
   const swept = sweepLiveSessions()
   if (swept > 0) console.log(`[atlas] ${swept} session(s) were interrupted by the last shutdown`)
+
+  // The index is derived from files on disk, which may have been edited or checked out while the
+  // app was closed, so it is rebuilt here rather than trusted (SPEC §8).
+  reindexAllProjects()
+  watchAllProjects()
 
   registerCommands()
   const window = createWindow()
@@ -384,6 +391,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', (event) => {
   if (heartbeat) clearInterval(heartbeat)
+  stopAllWatchers()
   if (quitting) return
 
   // Each live session is a `claude` subprocess. Quitting without closing them leaves orphans

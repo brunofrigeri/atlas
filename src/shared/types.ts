@@ -204,6 +204,69 @@ export type RemovalResult =
   | { ok: true; removedBranch: boolean }
   | { ok: false; hold: RemovalHold }
 
+/* ----------------------------------------------------------------- context */
+
+/**
+ * The four scopes (SPEC §8). Each has a one-line test, and the test is what decides where a session
+ * writes — the names alone are not self-explanatory enough to route by.
+ */
+export type ContextScope = 'project' | 'subproject' | 'ticket' | 'topic'
+
+/** A context document: markdown with frontmatter. The file is the truth; SQLite indexes it. */
+export interface ContextDoc {
+  /** Path relative to `<repo>/.atlas/`, e.g. `contexts/tickets/SCHED-5203.md`. */
+  id: string
+  scope: ContextScope
+  title: string
+  tags: string[]
+  links: string[]
+  /** Ticket keys or sub-project slugs this applies to, for a topic that is not universal. */
+  appliesTo: string[]
+  updatedAt: string
+  updatedBy: string
+  body: string
+}
+
+/** A row of the index, without the body — enough for a list or a search result. */
+export interface ContextDocSummary {
+  id: string
+  projectId: string
+  scope: ContextScope
+  title: string
+  tags: string[]
+  updatedAt: string
+  updatedBy: string
+  /** Characters in the body, so a picker can say what a source will cost to inject. */
+  size: number
+  /** The matching line, when this came back from a search. */
+  excerpt?: string
+}
+
+/**
+ * A write to `project` or `topic` scope, waiting for a human (SPEC §8). It is held as text, not
+ * applied and then undone: a document a session changed without being allowed to is already wrong.
+ */
+export interface ContextProposal {
+  id: string
+  projectId: string
+  sessionId: string
+  scope: ContextScope
+  /** The slug or key the document would be written to. */
+  key: string
+  title: string
+  body: string
+  reason: string
+  proposedAt: string
+  /** The document as it stands, when one exists — so the UI can show what would be added to what. */
+  existingBody?: string
+}
+
+/** What a session was given at the start of a turn, so the inspector can show it. */
+export interface ContextInjection {
+  sources: { id: string; scope: ContextScope; title: string; size: number }[]
+  totalChars: number
+}
+
 /* ---------------------------------------------------------------- sessions */
 
 /** What the session is doing now (SPEC §4, "runtime state" — never drawn as a status group). */

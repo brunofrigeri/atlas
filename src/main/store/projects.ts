@@ -123,6 +123,17 @@ type SummaryRow = ProjectRow &
   }
 
 /**
+ * Just the ids and roots. The context index and the file watchers need nothing else, and the
+ * summary query below is five correlated sub-selects they would pay for and throw away.
+ */
+export function listProjectRoots(): { id: string; root: string }[] {
+  return openDb().prepare('SELECT id, root FROM projects ORDER BY created_at').all() as {
+    id: string
+    root: string
+  }[]
+}
+
+/**
  * The Projects screen in one query. The counts are correlated sub-selects rather than joins: five
  * joins over one-to-many tables multiply each other's rows, and the usage sums come out wrong in a
  * way that looks plausible.

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs'
 import type { Project, ProjectConfig, Ticket, TicketStatus } from '@shared/types'
 import type { CreateTicketInput, ProjectDetail, SubProjectDetail } from '@shared/ipc'
 import { bus } from './bus'
+import { rebuildProjectIndex } from './context/index-sync'
+import { watchProject } from './context/watch'
 import * as git from './git'
 import { ensureConfig, excludeAtlasDir, expandHome, writeConfig } from './project-config'
 import {
@@ -63,6 +65,11 @@ export async function addProject(input: { root: string }): Promise<Project> {
     worktreeDir: config.worktreeDir,
     branchPrefix: config.branchPrefix,
   })
+  // A repo re-added after being removed still has its `.atlas/contexts` on disk — the folder is
+  // git-excluded, not deleted — so index what is there and watch it from now on.
+  rebuildProjectIndex(project.id, root)
+  watchProject(project.id, root)
+
   bus.emit({ type: 'project.changed', projectId: project.id })
   return project
 }

@@ -4,6 +4,16 @@ import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
 import { DB_PATH, getSchemaVersion, openDb } from './db'
 import { copyCandidates } from './project-config'
 import {
+  accept,
+  appendDoc,
+  getDoc,
+  listDocs,
+  proposals,
+  reindexProject,
+  reject,
+  searchDocs,
+} from './context-service'
+import {
   addProject,
   createTicket,
   getProjectDetail,
@@ -223,6 +233,15 @@ const handlers: Handlers = {
   'sessions.remove': ({ id }) => removeSession(id),
   'sessions.pending': () => pendingApprovals(),
   'sessions.roles': ({ projectId }) => listRoles(requireProject(projectId).root),
+
+  'context.list': ({ projectId, scope }) => listDocs(projectId, scope),
+  'context.get': ({ projectId, docId }) => getDoc(projectId, docId),
+  'context.search': ({ projectId, query }) => searchDocs(projectId, query),
+  'context.reindex': ({ projectId }) => reindexProject(projectId),
+  'context.append': (input) => appendDoc(input),
+  'context.proposals': ({ projectId }) => proposals(projectId),
+  'context.accept': ({ id }) => accept(id),
+  'context.reject': ({ id }) => reject(id),
 }
 
 export function registerCommands(): void {

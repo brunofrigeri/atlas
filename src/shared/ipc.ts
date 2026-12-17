@@ -12,6 +12,10 @@
 
 import type {
   ApprovalAnswer,
+  ContextDoc,
+  ContextDocSummary,
+  ContextProposal,
+  ContextScope,
   PendingApproval,
   PermissionMode,
   Project,
@@ -179,6 +183,22 @@ export interface Commands {
   'sessions.pending': [void, PendingApproval[]]
   /** The roles the role picker offers: agents on disk for this project (SPEC §11). */
   'sessions.roles': [{ projectId: string }, AgentChoice[]]
+
+  /** Context documents (SPEC §8). The reader, the picker and the proposal queue. */
+  'context.list': [{ projectId: string; scope?: ContextScope }, ContextDocSummary[]]
+  'context.get': [{ projectId: string; docId: string }, ContextDoc | null]
+  'context.search': [{ projectId: string; query: string }, ContextDocSummary[]]
+  /** Rebuilds one project's index from disk. The repair button, and what startup calls. */
+  'context.reindex': [{ projectId: string }, number]
+  /** An engineer's own edit, from the reader. Appends like a session's write does. */
+  'context.append': [
+    { projectId: string; scope: ContextScope; key: string; body: string; title?: string },
+    ContextDoc,
+  ]
+  /** `projectId` omitted means every project — the badge in the shell. */
+  'context.proposals': [{ projectId?: string }, ContextProposal[]]
+  'context.accept': [{ id: string }, void]
+  'context.reject': [{ id: string }, void]
 }
 
 /** One entry in the role picker. */
@@ -217,6 +237,10 @@ export type AtlasEvent =
   | { type: 'session.changed'; sessionId: string }
   | { type: 'session.approval'; sessionId: string; approval: PendingApproval }
   | { type: 'session.usage'; sessionId: string; usage: SessionUsage }
+  /** A context document was written or reindexed — the reader and the picker refetch. */
+  | { type: 'context.changed'; projectId: string; docId: string }
+  /** A session asked to write at project or topic scope; the pending badge goes up. */
+  | { type: 'context.proposed'; projectId: string; proposal: ContextProposal }
 
 export type AtlasEventType = AtlasEvent['type']
 

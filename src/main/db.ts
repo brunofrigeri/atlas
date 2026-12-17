@@ -157,6 +157,58 @@ const MIGRATIONS: Array<{ name: string; sql: string }> = [
       ALTER TABLE worktrees ADD COLUMN last_install_at TEXT;
     `,
   },
+  {
+    name: '003_context_index',
+    sql: `
+      -- The index over <repo>/.atlas/contexts. Files are the truth: every row here is derived from
+      -- one on disk and is rebuilt from it on startup and on change (SPEC §8). Deleting this table
+      -- loses nothing but a search.
+      CREATE TABLE context_docs (
+        id          TEXT NOT NULL,
+        project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        scope       TEXT NOT NULL CHECK (scope IN ('project','subproject','ticket','topic')),
+        title       TEXT NOT NULL DEFAULT '',
+        tags        TEXT NOT NULL DEFAULT '',
+        applies_to  TEXT NOT NULL DEFAULT '',
+        updated_at  TEXT NOT NULL DEFAULT '',
+        updated_by  TEXT NOT NULL DEFAULT '',
+        size        INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (project_id, id)
+      );
+
+      CREATE INDEX idx_context_docs_scope ON context_docs(project_id, scope);
+
+      -- FTS over the body, which is not stored in context_docs: there is one copy of the text, on
+      -- disk, and this is an index of it rather than a second copy to keep in step.
+      CREATE VIRTUAL TABLE context_docs_fts USING fts5(
+        doc_id UNINDEXED,
+        project_id UNINDEXED,
+        title,
+        tags,
+        body,
+        tokenize = 'porter unicode61'
+      );
+
+      -- A write to project or topic scope, waiting for a human. Held in the database rather than in
+      -- memory because it is work the model already did: quitting the app must not throw it away.
+      CREATE TABLE context_proposals (
+        id            TEXT PRIMARY KEY,
+        project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        scope         TEXT NOT NULL CHECK (scope IN ('project','topic')),
+        doc_key       TEXT NOT NULL,
+        title         TEXT NOT NULL DEFAULT '',
+        body          TEXT NOT NULL,
+        reason        TEXT NOT NULL DEFAULT '',
+        state         TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (state IN ('pending','accepted','rejected')),
+        proposed_at   TEXT NOT NULL,
+        decided_at    TEXT
+      );
+
+      CREATE INDEX idx_context_proposals_project ON context_proposals(project_id, state);
+    `,
+  },
 ]
 
 function applyMigrations(db: Db): number {

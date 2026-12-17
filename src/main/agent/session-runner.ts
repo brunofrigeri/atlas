@@ -19,6 +19,8 @@ import {
   requireSession,
   updateSession,
 } from '../store/sessions'
+import { SessionContext } from '../context/session-context'
+import { contextServer } from '../context/tools'
 import { describeAuth, resolveSessionEnv } from './credentials'
 import { clipResult, questionsOf, summariseTool } from './tool-summary'
 
@@ -97,6 +99,7 @@ export class SessionRunner {
   /** Text of the assistant turn being streamed, so a delta never hits the database. */
   private streaming = ''
   private authLabel = ''
+  private context: SessionContext | null = null
 
   constructor(sessionId: string) {
     this.sessionId = sessionId
@@ -115,6 +118,7 @@ export class SessionRunner {
     const project = requireProject(session.projectId)
     const config = readConfig(project.root)
 
+    this.context = new SessionContext(session)
     const resolved = await resolveSessionEnv(config?.env ?? {}, { cwd: project.root })
     this.authLabel = resolved.auth.label
     for (const problem of resolved.problems) {
@@ -130,6 +134,28 @@ export class SessionRunner {
       // The repo's own CLAUDE.md, agents, skills and hooks are the point of running in the repo.
       settingSources: ['user', 'project', 'local'],
       systemPrompt: { type: 'preset', preset: 'claude_code', append: this.appendPrompt(session) },
+      mcpServers: { 'atlas-context': contextServer(this.context.target) },
+      // The only way to add context to a session after it has started: the SDK ignores a changed
+      // system prompt from the second request on, so a sibling's decision has to arrive here.
+      hooks: {
+        UserPromptSubmit: [
+          {
+            hooks: [
+              async () => {
+                const update = this.context?.updateBlock() ?? ''
+                if (!update) return { continue: true }
+                return {
+                  continue: true,
+                  hookSpecificOutput: {
+                    hookEventName: 'UserPromptSubmit' as const,
+                    additionalContext: update,
+                  },
+                }
+              },
+            ],
+          },
+        ],
+      },
       permissionMode: session.permissionMode,
       includePartialMessages: true,
       canUseTool: (name, input) => this.ask(name, input),
@@ -154,6 +180,8 @@ export class SessionRunner {
         ? 'This is a project session: it has no branch of its own, so prefer planning and reading over edits.'
         : 'This session owns one branch and one worktree. Work only inside it.',
     ]
+    const context = this.context?.firstTurnBlock()
+    if (context?.text) lines.push('', context.text)
     return lines.join('\n')
   }
 
