@@ -6,6 +6,7 @@ import { listSkills } from './skills'
 import { requireProject } from '../store/projects'
 import { requireSession } from '../store/sessions'
 import { getRunner, startRunner } from './session-runner'
+import { LOCAL_COMMANDS } from '../session-status'
 
 /**
  * What `/` offers in the composer.
@@ -36,7 +37,7 @@ export async function sessionCommands(
   const runner = getRunner(sessionId) ?? (options.warm ? await startRunner(sessionId) : null)
   const live = await runner?.supportedCommands()
   if (live) {
-    return live
+    return [...LOCAL_COMMANDS, ...live
       .map((command) => ({
         name: command.name,
         description: command.description,
@@ -47,11 +48,13 @@ export async function sessionCommands(
         ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
         ...(command.aliases?.length ? { aliases: command.aliases } : {}),
       }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      ].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   const project = requireProject(session.projectId)
-  return slashCommands(project.root)
+  return [...LOCAL_COMMANDS, ...slashCommands(project.root)].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )
 }
 
 export function slashCommands(projectRoot: string): SlashCommand[] {

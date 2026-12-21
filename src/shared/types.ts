@@ -663,8 +663,11 @@ export interface Session {
 export interface SlashCommand {
   name: string
   description: string
-  /** `builtin` is Claude Code's own; the rest is where atlas found it on disk. */
-  source: 'builtin' | 'project' | 'user' | 'plugin' | 'unknown'
+  /**
+   * `builtin` is Claude Code's own, `atlas` is one atlas answers itself (the terminal-UI commands
+   * the CLI withholds from a programmatic session); the rest is where atlas found it on disk.
+   */
+  source: 'builtin' | 'atlas' | 'project' | 'user' | 'plugin' | 'unknown'
   kind: 'skill' | 'command'
   /** e.g. `<file>` — shown after the name, as the CLI shows it. */
   argumentHint?: string

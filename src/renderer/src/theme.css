@@ -1038,6 +1038,9 @@ details.grp .inner {
 .notice {
   color: var(--muted);
   font-size: 12px;
+  /* A notice can be a block of aligned facts (`/status`), so its newlines are load-bearing. */
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
 }
 
 .notice.warn {

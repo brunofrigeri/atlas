@@ -1,5 +1,6 @@
 import type { SessionDetail, SessionSummary } from '@shared/types'
 import { describeAuth, resolveSessionEnv } from './agent/credentials'
+import { isLocalCommand, runLocalCommand } from './session-status'
 import {
   allPendingApprovals,
   getRunner,
@@ -131,6 +132,14 @@ function staticEnv(env: Record<string, string>): Record<string, string> {
 export async function sendToSession(id: string, text: string): Promise<void> {
   const trimmed = text.trim()
   if (!trimmed) return
+
+  // A command atlas answers itself never reaches the model, and never starts a subprocess to be
+  // answered: `/status` costs nothing in the terminal and must cost nothing here.
+  const local = isLocalCommand(trimmed)
+  if (local) {
+    await runLocalCommand(id, local)
+    return
+  }
 
   const runner = getRunner(id) ?? (await startRunner(id))
   runner.send(trimmed)

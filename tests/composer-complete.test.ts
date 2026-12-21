@@ -89,3 +89,17 @@ describe('applyCompletion', () => {
     })
   })
 })
+
+describe('local commands', () => {
+  it('recognises only a bare atlas command, not a prompt that mentions one', async () => {
+    const { isLocalCommand } = await import('../src/main/session-status')
+    expect(isLocalCommand('/status')).toBe('status')
+    expect(isLocalCommand('  /status  ')).toBe('status')
+    // With an argument or a sentence around it, it is a prompt for the model, not a local command.
+    expect(isLocalCommand('/status of the feed')).toBeNull()
+    expect(isLocalCommand('what is /status')).toBeNull()
+    // Claude Code's own commands are its own: atlas must not intercept them.
+    expect(isLocalCommand('/usage')).toBeNull()
+    expect(isLocalCommand('/compact')).toBeNull()
+  })
+})
