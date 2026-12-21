@@ -1,5 +1,11 @@
 import { existsSync } from 'node:fs'
-import type { Project, ProjectConfig, Ticket, TicketStatus } from '@shared/types'
+import type {
+  Project,
+  ProjectConfig,
+  PullRequestRecord,
+  Ticket,
+  TicketStatus,
+} from '@shared/types'
 import type { CreateTicketInput, ProjectDetail, SubProjectDetail } from '@shared/ipc'
 import { bus } from './bus'
 import { rebuildProjectIndex } from './context/index-sync'
@@ -28,6 +34,7 @@ import {
   requireTicket,
   updateTicket,
 } from './store/tickets'
+import { listPullRequests } from './store/pull-requests'
 import { listProjectWorktrees } from './store/worktrees'
 import { deriveTicketStatus, effectiveStatus } from './ticket-status'
 import { createWorktree, projectConfig, worktreePathFor } from './worktree-service'
@@ -176,12 +183,30 @@ export function setTicketStatus(id: string, status: TicketStatus | null): Ticket
 
 /**
  * Recompute every sub-ticket's status from what we can currently observe, applying the override
- * rule. Cheap and read-only against git: M1 derives from the worktree row alone, so this is one
- * pass over the tickets table. M4.5 feeds PR facts into the same call.
+ * rule (SPEC §4).
+ *
+ * The PR facts come from the cache the poller fills, not from a `gh` call per sub-ticket: this runs
+ * on every base refresh and every poll, and forty subprocesses per pass would make the cheap thing
+ * expensive. Without them three of the six states — `in_review`, `qa`, and the
+ * `CHANGES_REQUESTED` flavour of `blocked` — are unreachable, which is what they were until now.
  */
 export async function refreshTicketStatuses(projectId: string): Promise<void> {
+  const prs = listPullRequests(projectId)
+  const byBranch = new Map<string, PullRequestRecord>()
+  for (const pr of prs) {
+    // Newest first per branch: a branch can have an old merged PR and a current open one, and the
+    // open one is what the row is about.
+    const existing = byBranch.get(pr.headRefName)
+    if (!existing || pr.updatedAt > existing.updatedAt) byBranch.set(pr.headRefName, pr)
+  }
+
   for (const ticket of listProjectTickets(projectId)) {
-    const derived = deriveTicketStatus({ worktreeState: ticket.worktree?.state ?? null })
+    const pr = byBranch.get(ticket.branch)
+    const derived = deriveTicketStatus({
+      worktreeState: ticket.worktree?.state ?? null,
+      prState: pr?.state ?? null,
+      prReviewDecision: reviewDecisionOf(pr),
+    })
     const { status, clearOverride } = effectiveStatus(derived, ticket.statusOverride)
     if (status === ticket.status && !clearOverride) continue
     updateTicket(ticket.id, {
@@ -189,4 +214,14 @@ export async function refreshTicketStatuses(projectId: string): Promise<void> {
       ...(clearOverride ? { statusOverride: null } : {}),
     })
   }
+}
+
+/** GitHub's vocabulary, narrowed to the three values the derivation knows. Anything else is null. */
+function reviewDecisionOf(
+  pr: PullRequestRecord | undefined,
+): 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null {
+  if (pr?.reviewDecision === 'APPROVED') return 'APPROVED'
+  if (pr?.reviewDecision === 'CHANGES_REQUESTED') return 'CHANGES_REQUESTED'
+  if (pr?.reviewDecision === 'REVIEW_REQUIRED') return 'REVIEW_REQUIRED'
+  return null
 }

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { PullRequestRecord } from '../src/shared/types'
 
 /**
  * M5's two data screens, against a real repository and a real database.
@@ -26,10 +27,14 @@ const { insertSession, appendTranscript, updateSession } = await import(
   '../src/main/store/sessions'
 )
 const { closeDb } = await import('../src/main/db')
+const { replacePullRequests } = await import('../src/main/store/pull-requests')
+const { getTicket } = await import('../src/main/store/tickets')
+const { refreshTicketStatuses } = await import('../src/main/project-service')
 
 let root = ''
 let projectId = ''
 let ticketId = ''
+let branch = ''
 
 beforeAll(async () => {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'atlas-m5-')))
@@ -73,6 +78,7 @@ beforeAll(async () => {
     createWorktree: false,
   })
   ticketId = ticket.id
+  branch = ticket.branch
 })
 
 afterAll(() => closeDb())
@@ -248,5 +254,55 @@ describe('the command palette', () => {
       { id: 'near', label: 'projects', detail: '', group: '' },
     ]
     expect(filterItems(tie, 'projects')[0]?.id).toBe('near')
+  })
+})
+
+describe('sub-ticket status from the PR cache', () => {
+  // The facts the poller caches have to reach the derivation, or three of SPEC §4's six states are
+  // unreachable no matter what GitHub says.
+  function pr(overrides: Partial<PullRequestRecord>): PullRequestRecord {
+    const now = new Date().toISOString()
+    return {
+      projectId,
+      number: 1,
+      url: 'https://github.com/x/y/pull/1',
+      title: 'Feed client',
+      state: 'OPEN',
+      isDraft: false,
+      author: 'someone',
+      baseRefName: 'develop',
+      headRefName: branch,
+      reviewDecision: '',
+      reviewRequestedFromMe: false,
+      mine: true,
+      reviewedByMe: false,
+      createdAt: now,
+      updatedAt: now,
+      mergedAt: null,
+      fetchedAt: now,
+      ...overrides,
+    }
+  }
+
+  it('reads in_review off an open PR on the ticket branch', async () => {
+    replacePullRequests(projectId, [pr({})])
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('in_review')
+  })
+
+  it('reads blocked off a changes-requested PR', async () => {
+    replacePullRequests(projectId, [pr({ reviewDecision: 'CHANGES_REQUESTED' })])
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('blocked')
+  })
+
+  it('lets the current open PR win over an older merged one on the same branch', async () => {
+    // A branch reused after a merge: the stale row must not drag the ticket back to done.
+    replacePullRequests(projectId, [
+      pr({ number: 1, state: 'MERGED', updatedAt: '2026-01-01T00:00:00.000Z', mergedAt: '2026-01-01T00:00:00.000Z' }),
+      pr({ number: 2, state: 'OPEN', updatedAt: '2026-06-01T00:00:00.000Z' }),
+    ])
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('in_review')
   })
 })

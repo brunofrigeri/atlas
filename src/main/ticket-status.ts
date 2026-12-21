@@ -3,8 +3,9 @@ import type { TicketStatus, WorktreeState } from '@shared/types'
 /**
  * Sub-ticket status (SPEC §4): derived from facts, overridable by hand.
  *
- * Pure on purpose — every input is a fact someone else gathered. M1 can only observe the worktree;
- * M4.5 adds the PR fields and nothing here changes shape.
+ * Pure on purpose — every input is a fact someone else gathered: the worktree from git, the PR
+ * fields from the cache `pr-poller` fills. Optional fields are facts nobody could observe, not
+ * facts that are false.
  */
 
 export interface StatusFacts {
