@@ -123,6 +123,21 @@ export interface RebaseResult {
   sessionId?: string
 }
 
+/** One pass of the opt-in auto-rebase over a project's dependents (SPEC §7). */
+export interface AutoRebaseRun {
+  projectId: string
+  enabled: boolean
+  /** Dependents looked at. Branch-based sub-tickets are not considered at all. */
+  considered: number
+  rebased: { ticketId: string; key: string; behindBefore: number }[]
+  /** Not touched, each with the sentence saying why — the same ones the badge shows. */
+  skipped: { ticketId: string; key: string; reason: string }[]
+  /** Conflicted and put back. Nobody asked for the rebase, so nothing is left in progress. */
+  aborted: { ticketId: string; key: string; conflicted: string[] }[]
+  startedAt: string
+  finishedAt?: string
+}
+
 export interface Worktree {
   id: string
   ticketId: string

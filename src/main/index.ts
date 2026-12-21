@@ -5,6 +5,7 @@ import { execa } from 'execa'
 import { stopAllRunners } from './agent/session-runner'
 import { bus } from './bus'
 import { registerCommands } from './commands'
+import { startAutoRebaseWatch, stopAutoRebaseWatch } from './auto-rebase'
 import { reindexAllProjects } from './context-service'
 import { stopAllWatchers, watchAllProjects } from './context/watch'
 import { closeDb, DB_PATH, openDb } from './db'
@@ -85,6 +86,8 @@ app.whenReady().then(() => {
   // app was closed, so it is rebuilt here rather than trusted (SPEC §8).
   reindexAllProjects()
   watchAllProjects()
+  // Dependents catch up by themselves only where a project asked for it (SPEC §7).
+  startAutoRebaseWatch()
 
   registerCommands()
   const window = createWindow()
@@ -599,6 +602,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   if (heartbeat) clearInterval(heartbeat)
   stopAllWatchers()
+  stopAutoRebaseWatch()
   if (quitting) return
 
   // Each live session is a `claude` subprocess. Quitting without closing them leaves orphans

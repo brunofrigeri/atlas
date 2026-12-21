@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execa } from 'execa'
 import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
 import { DB_PATH, getSchemaVersion, openDb } from './db'
+import { autoRebaseProject } from './auto-rebase'
 import { baseStatusesOf, baseStatusOf } from './base-status'
 import { rebaseTicket, retargetTicket, undoRebase } from './rebase-service'
 import { copyCandidates } from './project-config'
@@ -181,6 +182,7 @@ const handlers: Handlers = {
     const project = requireProject(id)
     return baseStatusesOf(id, project.root, projectConfig(project.root))
   },
+  'projects.autoRebase': ({ id }) => autoRebaseProject(id),
   'tickets.rebase': ({ id }) => rebaseTicket(id),
   'tickets.retarget': ({ id }) => retargetTicket(id),
   'tickets.undoRebase': ({ id }) => undoRebase(id),

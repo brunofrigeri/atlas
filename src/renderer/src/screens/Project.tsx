@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { SubProjectStatus, SubProjectSummary } from '@shared/types'
 import { invoke } from '../bridge'
+import { AutoRebasePanel } from '../components/AutoRebasePanel'
 import { ContextSection } from '../components/ContextSection'
 import { Modal } from '../components/Modal'
 import { ProposalQueue } from '../components/ProposalQueue'
@@ -158,6 +159,7 @@ export function Project(): JSX.Element {
         </div>
       </div>
 
+      <AutoRebasePanel projectId={project.id} config={config} />
       <ProposalQueue projectId={project.id} />
       <ContextSection projectId={project.id} />
 

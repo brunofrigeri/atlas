@@ -23,6 +23,8 @@ const { conflictPrompt, rebaseTicket, retargetTicket, undoRebase, undoableRebase
   '../src/main/rebase-service'
 )
 const { projectConfig } = await import('../src/main/worktree-service')
+const { autoRebaseProject } = await import('../src/main/auto-rebase')
+const { writeConfig } = await import('../src/main/project-config')
 const { getWorktreeByTicket } = await import('../src/main/store/worktrees')
 const { getTicket } = await import('../src/main/store/tickets')
 const { closeDb } = await import('../src/main/db')
@@ -261,5 +263,87 @@ describe('the base merges', () => {
     // Its own commit, and only its own, sits on top of develop.
     expect(git(pathOf('SCHED-6'), 'log', '--oneline', 'origin/develop..HEAD')).toMatch(/F: rows/)
     expect(git(pathOf('SCHED-6'), 'log', '--oneline', 'origin/develop..HEAD').split('\n')).toHaveLength(1)
+  })
+})
+
+/**
+ * Auto-rebase gets its own sub-tickets rather than reusing the stack above. An earlier version
+ * shared them and left a conflicting file behind that broke a later test — these cases move branch
+ * history, so they have to own the branches they move.
+ */
+describe('auto-rebase', () => {
+  let clean = ''
+  let fighter = ''
+
+  beforeAll(async () => {
+    const add = async (key: string, title: string) => {
+      const ticket = await createTicket({
+        projectId,
+        subProjectId: null,
+        key,
+        title,
+        baseType: 'ticket',
+        baseTicketId: tickets['SCHED-1'] ?? null,
+        createWorktree: true,
+      })
+      tickets[key] = ticket.id
+      git(pathOf(key), 'config', 'user.email', 'test@atlas.local')
+      git(pathOf(key), 'config', 'user.name', 'atlas test')
+      return ticket.id
+    }
+    clean = await add('SCHED-10', 'Auto clean')
+    fighter = await add('SCHED-11', 'Auto conflict')
+  })
+
+  it('does nothing at all until a project opts in', async () => {
+    commit(pathOf('SCHED-1'), 'auto.ts', 'export const auto = 1\n', 'A: moves')
+    const before = git(pathOf('SCHED-10'), 'rev-parse', 'HEAD')
+
+    const run = await autoRebaseProject(projectId)
+    expect(run).toMatchObject({ enabled: false, considered: 0, rebased: [] })
+    expect(git(pathOf('SCHED-10'), 'rev-parse', 'HEAD')).toBe(before)
+  })
+
+  it('catches up a clean dependent once it is on, and leaves branch-based ones alone', async () => {
+    writeConfig(root, { ...projectConfig(root), autoRebaseDependents: true })
+    const dTip = git(pathOf('SCHED-4'), 'rev-parse', 'HEAD')
+
+    const run = await autoRebaseProject(projectId)
+
+    expect(run.enabled).toBe(true)
+    expect(run.rebased.map((entry) => entry.key)).toContain('SCHED-10')
+    // D is based on develop, so it is not even considered: when to take other people's work is a
+    // judgement call, and its branch must not move.
+    expect(run.skipped.map((entry) => entry.key)).not.toContain('SCHED-4')
+    expect(git(pathOf('SCHED-4'), 'rev-parse', 'HEAD')).toBe(dTip)
+    expect(undoableRebase(clean)).not.toBeNull()
+  })
+
+  it('skips a dirty dependent with the same sentence the badge shows', async () => {
+    commit(pathOf('SCHED-1'), 'auto.ts', 'export const auto = 2\n', 'A: moves again')
+    writeFileSync(join(pathOf('SCHED-10'), 'wip.ts'), 'wip\n')
+
+    const run = await autoRebaseProject(projectId)
+    expect(run.skipped.find((entry) => entry.key === 'SCHED-10')?.reason).toMatch(
+      /uncommitted change/,
+    )
+
+    execFileSync('git', ['clean', '-fd'], { cwd: pathOf('SCHED-10') })
+  })
+
+  it('puts a conflicted dependent back instead of leaving a rebase in progress', async () => {
+    commit(pathOf('SCHED-11'), 'fight.ts', 'export const who = "dependent"\n', 'F: fight')
+    commit(pathOf('SCHED-1'), 'fight.ts', 'export const who = "base"\n', 'A: fight')
+    const tip = git(pathOf('SCHED-11'), 'rev-parse', 'HEAD')
+
+    const run = await autoRebaseProject(projectId)
+
+    expect(run.aborted.map((entry) => entry.key)).toContain('SCHED-11')
+    expect(run.aborted.find((entry) => entry.key === 'SCHED-11')?.conflicted).toContain('fight.ts')
+    // Nobody asked for this rebase, so the branch is exactly where it was and nothing is half-done.
+    expect(git(pathOf('SCHED-11'), 'rev-parse', 'HEAD')).toBe(tip)
+    expect(await statusOf('SCHED-11')).toMatchObject({ refusal: null })
+    expect(readFileSync(join(pathOf('SCHED-11'), 'fight.ts'), 'utf8')).toContain('"dependent"')
+    expect(fighter).toBe(tickets['SCHED-11'])
   })
 })

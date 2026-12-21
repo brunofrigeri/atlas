@@ -12,6 +12,7 @@
 
 import type {
   ApprovalAnswer,
+  AutoRebaseRun,
   BaseStatus,
   ContextDoc,
   ContextDocSummary,
@@ -230,6 +231,9 @@ export interface Commands {
   'context.allDocs': [void, ContextDocSummary[]]
   'context.accept': [{ id: string }, void]
   'context.reject': [{ id: string }, void]
+
+  /** Run the opt-in auto-rebase now. Returns an empty run when the project has it switched off. */
+  'projects.autoRebase': [{ id: string }, AutoRebaseRun]
 }
 
 /** One entry in the role picker. */
@@ -272,6 +276,8 @@ export type AtlasEvent =
   | { type: 'context.changed'; projectId: string; docId: string }
   /** A session asked to write at project or topic scope; the pending badge goes up. */
   | { type: 'context.proposed'; projectId: string; proposal: ContextProposal }
+  /** An auto-rebase pass did something. Nothing is emitted when it had nothing to do. */
+  | { type: 'autoRebase.ran'; run: AutoRebaseRun }
 
 export type AtlasEventType = AtlasEvent['type']
 
