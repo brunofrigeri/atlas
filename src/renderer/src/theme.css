@@ -787,8 +787,14 @@ details.grp .inner {
 .sessions-head {
   display: flex;
   align-items: center;
+  gap: 8px;
   justify-content: space-between;
   margin-bottom: 10px;
+}
+
+/* The "No ticket" tag belongs with the heading, not centred between it and the button. */
+.sessions-head .tag {
+  margin-right: auto;
 }
 
 .field.role {

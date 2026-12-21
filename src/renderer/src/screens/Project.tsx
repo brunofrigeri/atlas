@@ -163,6 +163,7 @@ export function Project(): JSX.Element {
       <div className="sect">
         <div className="sect-h">
           <h2>Project sessions</h2>
+          <span className="tag">No ticket</span>
           <span>no branch, no worktree — the main checkout</span>
           <span className="spacer" />
           <Link className="btn sm" to={`/p/${project.id}/sessions`}>

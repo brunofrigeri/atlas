@@ -113,6 +113,7 @@ function SessionList({
     <>
       <div className="sessions-head">
         <h2>Sessions</h2>
+        {ticketId === null && <span className="tag">No ticket</span>}
         <button className="btn sm" disabled={busy} onClick={() => void start()}>
           New
         </button>
@@ -142,7 +143,10 @@ function SessionList({
             onClick={() => onSelect(session.id)}
           >
             <span className={stateDot(session)} />
-            <span className="nm">{session.title ?? 'Session'}</span>
+            <span className="nm">
+              {session.title ?? 'Session'}
+              {session.ticketId === null && <span className="tag"> No ticket</span>}
+            </span>
             {/* One meta line, not three: in a 260px sidebar the when and the cost belong together,
                 and a row that is two lines tall can say both without wrapping. */}
             <span className="muted mono">

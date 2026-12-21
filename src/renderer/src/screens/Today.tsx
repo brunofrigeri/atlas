@@ -232,7 +232,13 @@ function Resume({
     <button className="row r-resume" onClick={() => onOpen(point.to)}>
       <div>
         <div className="nm">
-          {point.ticketKey && <span className="mono muted">{point.ticketKey} </span>}
+          {point.ticketKey ? (
+            <span className="mono muted">{point.ticketKey} </span>
+          ) : (
+            // A session with no sub-ticket is not an incomplete one, so the slot where a key would
+            // go says what it is instead of sitting empty.
+            <span className="tag">No ticket</span>
+          )}{' '}
           {point.title}
         </div>
         <div className="quoted">{point.lastMessage || 'This session never reached the model.'}</div>

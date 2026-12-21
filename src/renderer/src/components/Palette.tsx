@@ -54,6 +54,27 @@ export function Palette({ onClose }: { onClose: () => void }): JSX.Element {
         group: 'Projects',
         run: go(`/p/${project.id}`),
       })
+      // Starting a session is the one thing you want from anywhere, so it is a palette command and
+      // not only a button two screens deep. Creating one spends nothing until a prompt is sent,
+      // which is why this can start it rather than merely navigate to where you could.
+      out.push({
+        id: `new-session:${project.id}`,
+        label: `New session, no ticket — ${project.name}`,
+        detail: 'the main checkout, plan mode',
+        group: 'Commands',
+        run: async () => {
+          try {
+            const created = await invoke('sessions.create', {
+              projectId: project.id,
+              ticketId: null,
+            })
+            navigate(`/p/${project.id}/sessions?session=${created.id}`)
+            onClose()
+          } catch (caught) {
+            setError(errorMessage(caught))
+          }
+        },
+      })
     }
 
     // Anything waiting on you, with the row that resolves it — the palette is the fastest way to
@@ -74,7 +95,9 @@ export function Palette({ onClose }: { onClose: () => void }): JSX.Element {
         out.push({
           id: `resume:${point.sessionId}`,
           label: `Resume ${point.ticketKey ? `${point.ticketKey} — ` : ''}${point.title}`,
-          detail: `${block.projectName} · ${point.stop.replace('_', ' ')}`,
+          detail: `${block.projectName} · ${point.stop.replace('_', ' ')}${
+            point.ticketKey ? '' : ' · no ticket'
+          }`,
           group: 'Resume',
           run: go(point.to),
         })
