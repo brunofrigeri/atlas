@@ -100,6 +100,18 @@ export function useLiveInvalidation(): void {
           // sibling writes, and that is exactly when the number on screen stops being true.
           void client.invalidateQueries({ queryKey: ['context.forSession'] })
           break
+        case 'prs.changed':
+          // The queue, the two numbers in the strip, and `/prs`.
+          void client.invalidateQueries({ queryKey: ['prs.queue'] })
+          void client.invalidateQueries({ queryKey: ['prs.counts'] })
+          void client.invalidateQueries({ queryKey: ['prs.all'] })
+          break
+        case 'review.changed':
+          void client.invalidateQueries({ queryKey: ['prs.reviews'] })
+          void client.invalidateQueries({ queryKey: ['prs.findings'] })
+          // A finished run is what gives the next chooser a measured cost estimate.
+          void client.invalidateQueries({ queryKey: ['prs.reviewChoices'] })
+          break
         default:
           break
       }

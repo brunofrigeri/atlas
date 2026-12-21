@@ -1339,3 +1339,80 @@ details.grp .inner {
   gap: 8px;
   padding: 5px 0 5px 14px;
 }
+
+/* ------------------------------------------- the review queue (SPEC §9) */
+
+/*
+ * A PR row is name-and-refs, then its two controls. No usage columns: a pull request is not a
+ * thing atlas spent money on, and borrowing the ticket row's grid would leave two empty columns
+ * implying it was.
+ */
+.r-pr {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+/* The five group glyphs the SPEC assigns. Colour carries the same meaning as the glyph, never
+   more: these are the only places the queue says "this one is on you" without words. */
+.si.pr-review_requested {
+  color: var(--accent);
+}
+
+.si.pr-changes_requested {
+  color: var(--err);
+}
+
+.si.pr-approved {
+  color: var(--ok);
+}
+
+.si.pr-yours_unreviewed {
+  color: var(--info);
+}
+
+.si.pr-draft {
+  color: var(--muted);
+}
+
+.si.pr-other {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+/* The review chooser's options. A radio row rather than a dropdown: the estimate and the source
+   are part of the choice, and a dropdown can show neither until it is open. */
+.choices {
+  margin: 12px 0 4px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  margin: 0 -10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--sunk);
+}
+
+.choice.on {
+  border-color: var(--accent);
+  background: var(--sunk);
+}
+
+.choice .nm {
+  font-weight: 600;
+}
+
+/* A skill's description is written for a model and can run to a paragraph. Two lines here: the
+   list is a choice between skills, not a place to read one. */
+.choice .muted {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

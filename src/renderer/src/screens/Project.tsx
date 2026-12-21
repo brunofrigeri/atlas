@@ -6,6 +6,7 @@ import { AutoRebasePanel } from '../components/AutoRebasePanel'
 import { ContextSection } from '../components/ContextSection'
 import { Modal } from '../components/Modal'
 import { ProposalQueue } from '../components/ProposalQueue'
+import { ReviewQueue } from '../components/ReviewQueue'
 import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
@@ -23,10 +24,11 @@ import {
 } from '../format'
 
 /**
- * Project (SPEC §3): the usage strip, sub-projects grouped by status, and the one-off tickets.
+ * Project (SPEC §3): the usage strip, the open-PR review queue, sub-projects grouped by status,
+ * and the one-off tickets.
  *
- * The open-PR review queue belongs here too (M4.5); it is not drawn as an empty section in the
- * meantime, because an empty section reads as "none" rather than "not yet".
+ * The queue sits above the sub-projects because it is the part that is waiting on *you*: what
+ * someone else needs read is more urgent than what you were going to write next.
  */
 export function Project(): JSX.Element {
   const { projectId = '' } = useParams()
@@ -36,6 +38,9 @@ export function Project(): JSX.Element {
 
   const { data, error, isLoading } = useCommandQuery('projects.get', { id: projectId })
   const bases = useBaseStatuses(projectId)
+  const { data: prCounts } = useCommandQuery('prs.counts', { projectId }, {
+    enabled: Boolean(projectId),
+  })
 
   if (error) return <div className="page"><div className="errbox">{errorMessage(error)}</div></div>
   if (isLoading || !data) return <div className="page"><div className="page-sub">Loading…</div></div>
@@ -84,8 +89,19 @@ export function Project(): JSX.Element {
           { k: 'Spend', v: usd(usage) },
           { k: 'Sessions', v: liveSessions, note: liveSessions > 0 ? 'live' : undefined },
           { k: 'Worktrees', v: data.worktrees.length, note: held > 0 ? `${held} held` : undefined },
+          // Two numbers, and never a zero that only means "we could not ask" (SPEC §9).
+          {
+            k: 'PRs by me',
+            v:
+              prCounts && prCounts.opened !== null
+                ? `${prCounts.opened} opened · ${prCounts.merged} merged`
+                : 'unavailable',
+            note: prCounts?.available ? `last ${prCounts.windowDays} days` : undefined,
+          },
         ]}
       />
+
+      <ReviewQueue projectId={project.id} />
 
       <div className="sect">
         <div className="sect-h">

@@ -6,6 +6,7 @@ import { queryClient, useLiveInvalidation } from './data'
 import { useSessionEvents } from './session-stream'
 import { Chat } from './screens/Chat'
 import { Doc } from './screens/Doc'
+import { Prs } from './screens/Prs'
 import { Project } from './screens/Project'
 import { Projects } from './screens/Projects'
 import { SubProject } from './screens/SubProject'
@@ -171,7 +172,7 @@ const router = createHashRouter([
       // screen, fewer path segments — the chat does not care how you reached it.
       { path: 'p/:projectId/t/:ticketId', element: <Chat /> },
       { path: 'p/:projectId/sessions', element: <Chat /> },
-      { path: 'prs', element: <Stub title="Pull requests" milestone="M4.5" /> },
+      { path: 'prs', element: <Prs /> },
       { path: 'skills', element: <Stub title="Agents & skills" milestone="M5" /> },
       { path: 'p/:projectId/doc/:docId', element: <Doc /> },
       { path: 'health', element: <Health /> },
