@@ -89,6 +89,40 @@ export interface TicketSummary extends Ticket {
   usage: UsageTotals
 }
 
+/**
+ * What a sub-ticket's base is doing, read from git on demand (SPEC §7). Never stored: "3 behind" is
+ * wrong the moment anyone commits.
+ */
+export interface BaseStatus {
+  ticketId: string
+  kind: 'branch' | 'ticket'
+  /** `origin/develop`, or the base sub-ticket's local branch. Null when the base is gone. */
+  baseRef: string | null
+  baseTicketId: string | null
+  baseTicketKey: string | null
+  behind: number
+  ahead: number
+  /** Only ever true for a dependent: its base branch has landed on the default branch. */
+  baseMergedIntoDefault: boolean
+  canRebase: boolean
+  /** Why a rebase is refused, as a sentence the row shows as-is. Null when nothing is in the way. */
+  refusal: string | null
+}
+
+/** What a rebase did. A conflict is a state handed to a session, not an error (SPEC §7). */
+export interface RebaseResult {
+  ticketId: string
+  outcome: 'up-to-date' | 'rebased' | 'conflicted' | 'refused'
+  /** The tip before the rebase, so `undo` has somewhere to go back to. */
+  previousSha: string | null
+  behindBefore: number
+  conflicted: string[]
+  /** The refusal sentence, or git's own output when it stopped. */
+  message: string | null
+  /** The session a conflict was handed to, when one was started. */
+  sessionId?: string
+}
+
 export interface Worktree {
   id: string
   ticketId: string

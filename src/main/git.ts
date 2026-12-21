@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { execa } from 'execa'
 import { simpleGit, type SimpleGit } from 'simple-git'
 
 /**
@@ -282,6 +283,80 @@ export async function unpushedLog(
  */
 export async function pushBranch(root: string, remote: string, branch: string): Promise<void> {
   await git(root).raw(['push', '--set-upstream', remote, branch])
+}
+
+/* ------------------------------------------------- dependent branches (SPEC §7) */
+
+/**
+ * Whether `maybeAncestor` is contained in `descendant` — how "has the base already merged into
+ * develop?" is answered without asking a forge.
+ *
+ * `merge-base --is-ancestor` answers through its exit code and nothing else, so this runs it through
+ * `execa` with `reject: false` and reads the code directly. simple-git resolves rather than rejects
+ * for some non-zero exits, which would turn "not merged" into "merged" — the direction that
+ * retargets a branch onto develop it was never rebased onto.
+ */
+export async function isAncestor(
+  root: string,
+  maybeAncestor: string,
+  descendant: string,
+): Promise<boolean> {
+  const { exitCode } = await execa(
+    'git',
+    ['merge-base', '--is-ancestor', maybeAncestor, descendant],
+    { cwd: root, reject: false },
+  )
+  return exitCode === 0
+}
+
+/**
+ * `git rebase --onto <onto> <upstream> <branch>`, run **in the worktree that holds the branch**.
+ *
+ * Returns rather than throws on conflict: a conflicted rebase is not a failure to report, it is a
+ * state to hand to that ticket's own session (SPEC §7), and the files it stopped on are the
+ * instructions. The rebase is deliberately left in progress.
+ */
+export async function rebaseOnto(
+  path: string,
+  onto: string,
+  upstream?: string,
+): Promise<{ ok: boolean; conflicted: string[]; output: string }> {
+  const args = upstream ? ['rebase', '--onto', onto, upstream] : ['rebase', onto]
+  const { exitCode, stdout, stderr } = await execa('git', args, { cwd: path, reject: false })
+  if (exitCode === 0) return { ok: true, conflicted: [], output: stdout.trim() }
+  return {
+    ok: false,
+    conflicted: await conflictedFiles(path),
+    output: `${stdout}\n${stderr}`.trim(),
+  }
+}
+
+/** The paths a stopped rebase is waiting on. `diff --name-only --diff-filter=U` is the whole story. */
+export async function conflictedFiles(path: string): Promise<string[]> {
+  const out = await git(path)
+    .raw(['diff', '--name-only', '--diff-filter=U'])
+    .catch(() => '')
+  return out.split('\n').filter(Boolean)
+}
+
+/**
+ * Abandons a rebase and puts the branch back where it was. The only automatic recovery atlas
+ * performs: an auto-rebase that hits a conflict must leave nothing behind for someone to discover
+ * later (SPEC §7).
+ */
+export async function rebaseAbort(path: string): Promise<void> {
+  await execa('git', ['rebase', '--abort'], { cwd: path, reject: false })
+}
+
+/**
+ * Moves a branch back to an earlier tip — the `undo` behind an auto-rebase, within its window.
+ *
+ * `reset --hard` is safe here *only* because the gate that let the rebase run already proved the
+ * tree was clean, and only the commits the rebase itself rewrote are discarded. Callers outside
+ * that gate must not use it.
+ */
+export async function resetHard(path: string, sha: string): Promise<void> {
+  await git(path).raw(['reset', '--hard', sha])
 }
 
 /** Untracked *and* ignored paths — the candidates for the copy manifest (SPEC §7.1). */

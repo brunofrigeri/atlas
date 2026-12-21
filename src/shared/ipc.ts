@@ -12,6 +12,7 @@
 
 import type {
   ApprovalAnswer,
+  BaseStatus,
   ContextDoc,
   ContextDocSummary,
   ContextExtra,
@@ -23,6 +24,7 @@ import type {
   Project,
   ProjectConfig,
   ProjectSummary,
+  RebaseResult,
   RemovalResult,
   SessionDetail,
   SessionSummary,
@@ -131,6 +133,14 @@ export interface Commands {
   'tickets.update': [{ id: string; patch: { title?: string; subProjectId?: string | null } }, Ticket]
   /** Hand-set the status. Released when the derived status moves further along (SPEC §4). */
   'tickets.setStatus': [{ id: string; status: TicketStatus | null }, Ticket]
+  /** What this sub-ticket's base is doing — behind/ahead, merged, and whether a rebase may run. */
+  'tickets.baseStatus': [{ id: string }, BaseStatus]
+  /** Catch up with the base. Refused while a session runs, the tree is dirty, or mid-rebase. */
+  'tickets.rebase': [{ id: string }, RebaseResult]
+  /** Move a dependent whose base has merged onto the default branch. */
+  'tickets.retarget': [{ id: string }, RebaseResult]
+  /** Put the branch back, within the 10-minute window. */
+  'tickets.undoRebase': [{ id: string }, RebaseResult]
   /** Done is the standing yes to removing the worktree (SPEC §7.4). */
   'tickets.markDone': [{ id: string }, RemovalResult | null]
   'tickets.remove': [{ id: string }, void]

@@ -109,6 +109,10 @@ export function updateTicket(
     title?: string
     subProjectId?: string | null
     baseShaAtCreate?: string | null
+    /** Retargeting a dependent whose base has merged rewrites all three (SPEC §7). */
+    baseType?: 'branch' | 'ticket'
+    baseBranch?: string | null
+    baseTicketId?: string | null
     status?: TicketStatus
     statusOverride?: TicketStatus | null
   },
@@ -117,6 +121,9 @@ export function updateTicket(
   if (patch.title !== undefined) sets.push('title = @title')
   if (patch.subProjectId !== undefined) sets.push('sub_project_id = @subProjectId')
   if (patch.baseShaAtCreate !== undefined) sets.push('base_sha_at_create = @baseShaAtCreate')
+  if (patch.baseType !== undefined) sets.push('base_type = @baseType')
+  if (patch.baseBranch !== undefined) sets.push('base_branch = @baseBranch')
+  if (patch.baseTicketId !== undefined) sets.push('base_ticket_id = @baseTicketId')
   if (patch.status !== undefined) sets.push('status = @status')
   if (patch.statusOverride !== undefined) {
     sets.push('status_override = @statusOverride', 'status_overridden_at = @overriddenAt')

@@ -103,11 +103,15 @@ export async function createWorktree(options: CreateOptions): Promise<Worktree> 
     // 2. Add the worktree.
     const start = await startPoint(project.root, config, ticket.baseType, baseRef, ticket.baseTicketId)
     step('add', 'start', options.existing ? ticket.branch : `${ticket.branch} from ${start}`)
+    // The *start point's* tip, resolved before the branch exists — not the new branch's own tip
+    // afterwards. They are the same sha for a fresh branch, but for `--existing` the branch already
+    // has commits, and recording those made `rebase --onto <base> <branch>` drop this ticket's own
+    // work when its base later merged (SPEC §7).
+    const sha = await git.revParse(project.root, start)
     await git.addWorktree(project.root, path, ticket.branch, {
       start,
       existing: options.existing ?? false,
     })
-    const sha = await git.revParse(project.root, ticket.branch)
     updateTicket(ticket.id, { baseShaAtCreate: sha })
     step('add', 'ok', path)
 
