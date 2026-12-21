@@ -437,8 +437,10 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       // while the DOM underneath was right. Shown *inactive* (see `reveal`): visible enough to
       // composite, never in front of whatever the engineer is doing.
       reveal(window)
+      const hashes = result.hashes as Record<string, string>
+      const chatHash = hashes.chat ?? '#/'
       let previous: Buffer | null = null
-      for (const [name, hash] of Object.entries(result.hashes as Record<string, string>)) {
+      for (const [name, hash] of Object.entries(hashes)) {
         // Navigate through the router, not by assigning `location.hash`. A hash assignment that
         // only differs in its query string does not always fire `hashchange`, and the screenshot
         // then shows the previous screen — which is worse than no screenshot, because it looks
@@ -519,6 +521,32 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         // Same key again: both are toggles, so this leaves nothing open for the next one.
         await press(key, 250)
       }
+
+      // The composer's `/` menu. Typed into the real textarea rather than assigned, because the
+      // menu opens off the caret position and `value = '/'` moves no caret.
+      const completions = await window.webContents.executeJavaScript(
+        `(async () => {
+           window.__atlasNavigate(${JSON.stringify(chatHash.replace(/^#/, ''))});
+           await new Promise((r) => setTimeout(r, 700));
+           const area = document.querySelector('.composer textarea');
+           if (!area) return { typed: false };
+           const setter = Object.getOwnPropertyDescriptor(
+             window.HTMLTextAreaElement.prototype, 'value',
+           ).set;
+           setter.call(area, '/');
+           area.dispatchEvent(new Event('input', { bubbles: true }));
+           area.focus();
+           area.setSelectionRange(1, 1);
+           area.dispatchEvent(new KeyboardEvent('keyup', { key: '/', bubbles: true }));
+           await new Promise((r) => setTimeout(r, 900));
+           return {
+             typed: true,
+             options: [...document.querySelectorAll('.completion')].map((n) => n.innerText).slice(0, 8),
+           };
+         })()`,
+      )
+      console.log('shot completions', JSON.stringify(completions))
+      previous = await shoot(window, join(dir, 'completions.png'), previous)
     }
     app.exit(0)
   } catch (error) {

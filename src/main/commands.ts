@@ -54,6 +54,8 @@ import {
 import { listExtras, setExtras } from './context/extras'
 import { answerApproval, getRunner } from './agent/session-runner'
 import { listRoles } from './agent/roles'
+import { slashCommands } from './agent/slash-commands'
+import { suggestFiles } from './file-suggest'
 import {
   closeSession,
   createSession,
@@ -65,7 +67,7 @@ import {
   resumeSession,
   sendToSession,
 } from './session-service'
-import { updateSession } from './store/sessions'
+import { requireSession, updateSession } from './store/sessions'
 import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
 import { requireWorktree } from './store/worktrees'
 import {
@@ -273,6 +275,8 @@ const handlers: Handlers = {
   'sessions.remove': ({ id }) => removeSession(id),
   'sessions.pending': () => pendingApprovals(),
   'sessions.roles': ({ projectId }) => listRoles(requireProject(projectId).root),
+  'sessions.files': ({ sessionId, query }) => suggestFiles(requireSession(sessionId).cwd, query),
+  'sessions.commands': ({ projectId }) => slashCommands(requireProject(projectId).root),
 
   'context.list': ({ projectId, scope }) => listDocs(projectId, scope),
   'context.get': ({ projectId, docId }) => getDoc(projectId, docId),

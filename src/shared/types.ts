@@ -653,6 +653,14 @@ export interface Session {
   endedAt: string | null
 }
 
+/** One entry in the composer's `/` menu: a skill or a custom command the project has on disk. */
+export interface SlashCommand {
+  name: string
+  description: string
+  source: 'project' | 'user' | 'plugin'
+  kind: 'skill' | 'command'
+}
+
 export interface SessionUsage extends UsageTotals {
   numTurns: number
   /**

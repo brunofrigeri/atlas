@@ -914,6 +914,20 @@ details.grp .inner {
   word-break: break-word;
 }
 
+/*
+ * The conversation is monospaced, the chrome around it is not.
+ *
+ * This is the one place atlas should feel like the terminal someone ran `claude` in: prose, diffs,
+ * file paths and tool output share a column, and a proportional font makes the diffs and the paths
+ * read as a different kind of thing from the sentence they are in.
+ */
+.transcript,
+.composer textarea {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 /* Rendered markdown brings its own block spacing, so the pre-wrap that the user's plain text needs
    would add a blank line after every paragraph here. */
 .msg .text .md {
@@ -1082,9 +1096,13 @@ details.grp .inner {
   background: var(--sunk);
 }
 
+.composer-box {
+  position: relative;
+  min-width: 0;
+}
+
 .composer textarea {
   width: 100%;
-  font: inherit;
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--hair);
@@ -1706,4 +1724,50 @@ details.grp .inner {
 
 .r-diag .fix {
   margin-top: 3px;
+}
+
+/*
+ * The `/` and `@` menu. Anchored above the composer and growing upward, because the composer is at
+ * the bottom of the window: a menu that opened downward would be off-screen.
+ */
+.completions {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 20;
+  background: var(--paper);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+  padding: 4px;
+}
+
+.completion {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.completion.on {
+  background: var(--sunk);
+}
+
+.completion > .nm {
+  white-space: nowrap;
+}
+
+/* The description is the part that gives way: the name is what you are choosing. */
+.completion > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
 }

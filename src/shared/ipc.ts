@@ -38,6 +38,7 @@ import type {
   SessionDetail,
   SessionSummary,
   SessionUsage,
+  SlashCommand,
   SubProject,
   SubProjectStatus,
   SubProjectSummary,
@@ -210,6 +211,13 @@ export interface Commands {
   'sessions.pending': [void, PendingApproval[]]
   /** The roles the role picker offers: agents on disk for this project (SPEC §11). */
   'sessions.roles': [{ projectId: string }, AgentChoice[]]
+  /**
+   * The composer's `@` completion: paths under this session's own cwd, best match first. Keyed on
+   * the session rather than the project because a sub-ticket session works in its worktree.
+   */
+  'sessions.files': [{ sessionId: string; query: string }, string[]]
+  /** The composer's `/` completion: the skills `claude` would offer in this project's checkout. */
+  'sessions.commands': [{ projectId: string }, SlashCommand[]]
 
   /** Context documents (SPEC §8). The reader, the picker and the proposal queue. */
   'context.list': [{ projectId: string; scope?: ContextScope }, ContextDocSummary[]]

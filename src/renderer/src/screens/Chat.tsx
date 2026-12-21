@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PermissionMode, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
+import { Composer } from '../components/Composer'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usd } from '../format'
@@ -280,15 +281,6 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
     }
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    // Enter sends, Shift+Enter is a newline: this is a chat, and a prompt is usually one line.
-    // ⌘Enter sends too, for fingers that learned it elsewhere.
-    if (event.key === 'Enter' && (event.metaKey || !event.shiftKey)) {
-      event.preventDefault()
-      void send()
-    }
-  }
-
   async function setMode(mode: PermissionMode): Promise<void> {
     await invoke('sessions.setPermissionMode', { id: sessionId, mode })
     await client.invalidateQueries({ queryKey: ['sessions.get'] })
@@ -330,12 +322,13 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
       {error && <div className="errbox">{error}</div>}
 
       <footer className="composer">
-        <textarea
-          value={text}
-          rows={2}
-          placeholder={running ? 'Claude is working — your message queues' : 'Message Claude…'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
+        <Composer
+          sessionId={sessionId}
+          projectId={session?.projectId ?? ''}
+          text={text}
+          running={running}
+          onChange={setText}
+          onSend={() => void send()}
         />
         <div className="composer-side">
           {/* Cost in USD only above the composer (SPEC §10): the token breakdown lives in the
