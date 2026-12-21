@@ -311,6 +311,43 @@ export function readTranscript(sessionId: string, limit = 500): TranscriptEntry[
   return rows.map((row) => JSON.parse(row.payload) as TranscriptEntry)
 }
 
+/**
+ * The last assistant message of a session, for Today's *Where you left off* (SPEC §12).
+ *
+ * The quoted message is what restores context — a row that says only "idle 3 hours ago" tells you
+ * nothing you did not already know. Read from the newest rows backwards rather than by filtering
+ * the whole transcript: a long session has thousands of rows and only the tail is wanted.
+ */
+export function lastAssistantText(sessionId: string): string | null {
+  const rows = openDb()
+    .prepare(
+      `SELECT payload FROM session_events
+       WHERE session_id = ? AND kind = 'assistant' ORDER BY seq DESC LIMIT 1`,
+    )
+    .all(sessionId) as { payload: string }[]
+
+  const payload = rows[0]?.payload
+  if (!payload) return null
+  try {
+    const parsed = JSON.parse(payload) as TranscriptEntry
+    return parsed.kind === 'assistant' ? parsed.text : null
+  } catch {
+    return null
+  }
+}
+
+/** The newest sessions in a project, whatever their state — Today reads from this. */
+export function recentSessions(projectId: string, limit: number): Session[] {
+  return (
+    openDb()
+      .prepare(
+        `SELECT * FROM sessions WHERE project_id = ? AND state != 'closed'
+         ORDER BY last_activity_at DESC LIMIT ?`,
+      )
+      .all(projectId, limit) as SessionRow[]
+  ).map(toSession)
+}
+
 export function deleteSession(id: string): void {
   openDb().prepare('DELETE FROM sessions WHERE id = ?').run(id)
 }

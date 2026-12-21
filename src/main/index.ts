@@ -12,12 +12,32 @@ import { closeDb, DB_PATH, openDb } from './db'
 import type { PullRequestRecord } from '@shared/types'
 import { seedPullRequestsForSmoke, startPrPolling, stopPrPolling } from './pr-poller'
 import { startReviewWatch } from './pr-review-service'
-import { sweepLiveSessions } from './store/sessions'
+import { appendTranscript, sweepLiveSessions, updateSession } from './store/sessions'
+import { writeLastSeen } from './today-service'
 
 const isDev = !app.isPackaged
 let heartbeat: NodeJS.Timeout | undefined
 let quitting = false
 let stopReviewWatch: (() => void) | undefined
+
+/**
+ * A smoke run must never take the screen. These runs take dozens of screenshots over several
+ * minutes, and a window that focuses itself for each one makes the machine unusable for whoever is
+ * working next to it — so in these modes the window is shown *inactive*: visible enough to
+ * composite frames, never in front of anything.
+ */
+const headlessish = process.argv.some(
+  (arg) =>
+    arg.startsWith('--smoke=') ||
+    arg.startsWith('--session-smoke=') ||
+    arg.startsWith('--context-smoke=') ||
+    arg === '--selftest',
+)
+
+function reveal(window: BrowserWindow): void {
+  if (headlessish) window.showInactive()
+  else window.show()
+}
 const bootAt = Date.now()
 
 function createWindow(): BrowserWindow {
@@ -41,7 +61,7 @@ function createWindow(): BrowserWindow {
   })
 
   // Avoid the white flash: show only once the first paint is ready.
-  window.once('ready-to-show', () => window.show())
+  window.once('ready-to-show', () => reveal(window))
 
   // SPEC §2: no remote content, ever. A session can produce a URL; a renderer that followed it
   // would be running untrusted content in a process wired to the main process.
@@ -62,6 +82,11 @@ function createWindow(): BrowserWindow {
   } else {
     void window.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  // "Away" is measured from here (SPEC §12). Blur as well as close, because the common case is not
+  // quitting — it is switching to the terminal for an hour and coming back.
+  window.on('blur', () => writeLastSeen())
+  window.on('close', () => writeLastSeen())
 
   bus.register(window)
   return window
@@ -142,6 +167,11 @@ async function selftest(window: BrowserWindow): Promise<void> {
            root: !!document.querySelector('#root')?.firstElementChild,
            routes,
            health: await window.atlas.invoke('health'),
+           // The preflight, so a packaged build proves it can find its own SDK: the paths differ
+           // inside an asar, and that is exactly the build nobody runs until release day.
+           diagnostics: (await window.atlas.invoke('diagnostics.run')).map(
+             (row) => row.id + '=' + row.status,
+           ),
          };
        })()`,
     )
@@ -150,7 +180,11 @@ async function selftest(window: BrowserWindow): Promise<void> {
     // Every route must render a heading: a screen that throws inside the router shows the error
     // boundary, which still paints, so "the window is up" proves nothing on its own.
     const routesOk = Object.values(result.routes as Record<string, string | null>).every(Boolean)
-    app.exit(result.bridge === 'object' && result.root && routesOk && result.health.ok ? 0 : 1)
+    // A `warn` is fine — no `gh` is a warning by design. An `error` is not.
+    const checksOk = (result.diagnostics as string[]).every((row) => !row.endsWith('=error'))
+    app.exit(
+      result.bridge === 'object' && result.root && routesOk && result.health.ok && checksOk ? 0 : 1,
+    )
   } catch (error) {
     console.error('selftest failed', error)
     app.exit(1)
@@ -258,7 +292,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          const removal = await window.atlas.invoke('tickets.markDone', { id: ticket.id });
          await wait(600);
          return {
-           projectId: project.id,
+           projectId: project.id, sessionId: session.id,
            branch: ticket.branch, removal, heldResult, basePath, dependentBranch: dependent.branch,
            projectsScreen, projectScreen, subScreen,
            heldScreen, chatScreen, projectWithContext, after: text(),
@@ -276,6 +310,8 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
              chat: '#/p/' + project.id + '/sessions?session=' + session.id,
              doc: '#/p/' + project.id + '/doc/' + encodeURIComponent('contexts/project.md'),
              prs: '#/prs',
+             skills: '#/skills',
+             diagnostics: '#/health',
              today: '#/',
            },
          };
@@ -295,6 +331,25 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         ['-c', 'user.email=smoke@atlas.local', '-c', 'user.name=atlas smoke', 'commit', '-m', 'base moves on'],
         at,
       )
+    }
+
+    // Today (M5): a transcript for the session to quote, and a "last seen" far enough back that the
+    // changed-while-away window is open.
+    //
+    // Written from main, through the store, because no command can do it — and must not: a product
+    // that can fabricate a transcript can lie about what a model said. Sending a real prompt is the
+    // other way to get one, and the UI smoke must never spend money.
+    if (typeof result.sessionId === 'string') {
+      const sessionId = result.sessionId as string
+      appendTranscript(sessionId, { kind: 'user', text: 'What does the feed client actually page?' })
+      appendTranscript(sessionId, {
+        kind: 'assistant',
+        text:
+          'It pages the manifest first — id and `updated_at` for every visible record — then fetches ' +
+          'only the bodies whose `updated_at` moved. I stopped before the adapter.',
+      })
+      updateSession(sessionId, { state: 'interrupted' })
+      writeLastSeen(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
     }
 
     // Pull requests, as if a poll had returned them (M4.5). A scratch repository has no GitHub
@@ -379,8 +434,9 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       mkdirSync(dir, { recursive: true })
       // `capturePage` returns the last composited frame, and a window nobody has shown composites
       // once and then stops — which is how every screenshot of a run came out as the first screen
-      // while the DOM underneath was right.
-      window.show()
+      // while the DOM underneath was right. Shown *inactive* (see `reveal`): visible enough to
+      // composite, never in front of whatever the engineer is doing.
+      reveal(window)
       let previous: Buffer | null = null
       for (const [name, hash] of Object.entries(result.hashes as Record<string, string>)) {
         // Navigate through the router, not by assigning `location.hash`. A hash assignment that
@@ -402,16 +458,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         )
         console.log(`shot ${name}`, JSON.stringify(at))
 
-        // A window that is not frontmost hands back its last composited frame, which is the screen
-        // *before* this one — so every shot came out one navigation behind. Capturing until the
-        // frame actually changes is the only version of this that does not depend on timing.
-        let image = await window.webContents.capturePage()
-        for (let tries = 0; tries < 8 && sameFrame(image.toPNG(), previous); tries++) {
-          await new Promise((done) => setTimeout(done, 200))
-          image = await window.webContents.capturePage()
-        }
-        previous = image.toPNG()
-        writeFileSync(join(dir, `${name}.png`), previous)
+        previous = await shoot(window, join(dir, `${name}.png`), previous)
       }
 
       // The review chooser (M4.5). It is a modal, so it has no hash of its own: the shot is taken
@@ -430,12 +477,48 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          })()`,
       )
       console.log('shot review-chooser', JSON.stringify(chooser))
-      let image = await window.webContents.capturePage()
-      for (let tries = 0; tries < 8 && sameFrame(image.toPNG(), previous); tries++) {
-        await new Promise((done) => setTimeout(done, 200))
-        image = await window.webContents.capturePage()
+      previous = await shoot(window, join(dir, 'review-chooser.png'), previous)
+
+      // Close it before the next overlay. `Modal` listens for Escape on the window, which is also
+      // how a person closes it — and leaving it open put the chooser in the keyboard map's shot.
+      await window.webContents.executeJavaScript(
+        `(async () => {
+           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+           await new Promise((r) => setTimeout(r, 400));
+         })()`,
+      )
+
+      /*
+       * The palette and the keyboard map (M5), opened the way a person opens them — the keystroke —
+       * so the shot also proves the global handler is wired.
+       *
+       * Each is closed with its own toggle before the next is opened. Removing the `.veil` from the
+       * DOM looked equivalent and is not: these are React portals, so the node comes straight back
+       * on the next render, and the keyboard shot came out showing the palette.
+       */
+      const press = async (key: string, settle = 600) => {
+        await window.webContents.executeJavaScript(
+          `(async () => {
+             window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, metaKey: true, bubbles: true }));
+             await new Promise((r) => setTimeout(r, ${settle}));
+             return document.querySelector('.palette, .modal')?.innerText?.slice(0, 300) ?? null;
+           })()`,
+        )
       }
-      writeFileSync(join(dir, 'review-chooser.png'), image.toPNG())
+
+      for (const [name, key] of [
+        ['palette', 'k'],
+        ['keyboard', '/'],
+      ] as [string, string][]) {
+        await press(key)
+        const text = await window.webContents.executeJavaScript(
+          `document.querySelector('.palette, .modal')?.innerText?.slice(0, 300) ?? null`,
+        )
+        console.log(`shot ${name}`, JSON.stringify({ text }))
+        previous = await shoot(window, join(dir, `${name}.png`), previous)
+        // Same key again: both are toggles, so this leaves nothing open for the next one.
+        await press(key, 250)
+      }
     }
     app.exit(0)
   } catch (error) {
@@ -697,6 +780,28 @@ async function contextSmoke(window: BrowserWindow, repo: string): Promise<void> 
 }
 
 /** Two captures of the same screen are byte-identical; two different screens never are. */
+/**
+ * Captures until the frame actually changes, then writes it.
+ *
+ * A window that is not frontmost hands back its *last composited* frame, which is the screen before
+ * this one — so every shot came out one navigation behind. Waiting for the frame to differ is the
+ * only version of this that does not depend on timing.
+ */
+async function shoot(
+  window: BrowserWindow,
+  path: string,
+  previous: Buffer | null,
+): Promise<Buffer> {
+  let image = await window.webContents.capturePage()
+  for (let tries = 0; tries < 8 && sameFrame(image.toPNG(), previous); tries++) {
+    await new Promise((done) => setTimeout(done, 200))
+    image = await window.webContents.capturePage()
+  }
+  const png = image.toPNG()
+  writeFileSync(path, png)
+  return png
+}
+
 function sameFrame(next: Buffer, previous: Buffer | null): boolean {
   return previous !== null && next.length === previous.length && next.equals(previous)
 }

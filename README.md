@@ -23,10 +23,23 @@ Smoke test, for CI or after touching the preload:
 pnpm exec electron . --selftest
 ```
 
-It boots, waits for the renderer, walks every route, calls `health` through the real preload bridge,
-and exits non-zero if the bridge is missing, React never mounted, a route rendered no heading, or
-the database did not open. A broken preload is invisible otherwise — the window still paints, it
-just has no `window.atlas`.
+It boots, waits for the renderer, walks every route, calls `health` and the preflight through the
+real preload bridge, and exits non-zero if the bridge is missing, React never mounted, a route
+rendered no heading, the database did not open, or a check came back `error`. A broken preload is
+invisible otherwise — the window still paints, it just has no `window.atlas`.
+
+Run it against the packaged app too, which is the build nobody exercises until release day:
+
+```bash
+pnpm app:build
+ATLAS_HOME=$(mktemp -d) ./dist/mac-arm64/Atlas.app/Contents/MacOS/Atlas --selftest
+```
+
+Paths differ inside an `.asar`, so "can it find its own SDK" is a different question there.
+
+Every `--smoke` / `--selftest` mode shows its window **inactive**: these runs take dozens of
+screenshots over minutes, and a window that focuses itself for each one makes the machine unusable
+for whoever is working next to it.
 
 End-to-end through the real screens, against a throwaway repo and a throwaway database:
 

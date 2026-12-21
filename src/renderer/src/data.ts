@@ -87,6 +87,8 @@ export function useLiveInvalidation(): void {
           void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
           void client.invalidateQueries({ queryKey: ['projects.get'] })
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
+          // Today's "where you left off" is the state of these very sessions.
+          void client.invalidateQueries({ queryKey: ['today.overview'] })
           break
         case 'context.changed':
         case 'context.proposed':
@@ -99,8 +101,10 @@ export function useLiveInvalidation(): void {
           // The chat's inspector too: what a session's next turn carries changes the moment a
           // sibling writes, and that is exactly when the number on screen stops being true.
           void client.invalidateQueries({ queryKey: ['context.forSession'] })
+          void client.invalidateQueries({ queryKey: ['today.overview'] })
           break
         case 'prs.changed':
+          void client.invalidateQueries({ queryKey: ['today.overview'] })
           // The queue, the two numbers in the strip, and `/prs`.
           void client.invalidateQueries({ queryKey: ['prs.queue'] })
           void client.invalidateQueries({ queryKey: ['prs.counts'] })

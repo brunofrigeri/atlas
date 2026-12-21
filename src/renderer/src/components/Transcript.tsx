@@ -1,12 +1,25 @@
-import { useState, type JSX } from 'react'
+import { useEffect, useState, type JSX } from 'react'
 import type { TranscriptEntry } from '@shared/types'
+import { Markdown } from './Markdown'
 import { usd } from '../format'
+
+/**
+ * How many entries are in the DOM at once. A long session reaches thousands, and every one of them
+ * is a live React subtree with its own collapsible state.
+ */
+const WINDOW = 200
 
 /**
  * The conversation. One component per entry kind, because they are genuinely different things: a
  * paragraph, a reasoning aside, a tool call with an outcome, and the end of a turn.
  *
  * Streaming text never animates (SPEC §3): text that fades in while more arrives is unreadable.
+ *
+ * **Virtualisation** is a tail window with a reveal control, not a measuring virtualiser. The
+ * entries here have genuinely variable heights — a tool row changes height when it is expanded —
+ * and a measured virtualiser fights both that and the scroll-to-bottom that has to happen on every
+ * delta. Bounding the DOM is the part that actually matters, and this bounds it without putting a
+ * height cache in the path of streaming text.
  */
 export function Transcript({
   entries,
@@ -15,6 +28,16 @@ export function Transcript({
   entries: TranscriptEntry[]
   partial: string
 }): JSX.Element {
+  const [shown, setShown] = useState(WINDOW)
+  // Reset when the conversation changes underneath — a different session must not inherit however
+  // far back the last one had been unrolled.
+  useEffect(() => {
+    setShown(WINDOW)
+  }, [entries[0]?.seq])
+
+  const hidden = Math.max(0, entries.length - shown)
+  const visible = hidden > 0 ? entries.slice(hidden) : entries
+
   if (entries.length === 0 && !partial) {
     return (
       <div className="transcript">
@@ -27,7 +50,13 @@ export function Transcript({
 
   return (
     <div className="transcript">
-      {entries.map((entry) => (
+      {hidden > 0 && (
+        <button className="linkish reveal" onClick={() => setShown((n) => n + WINDOW)}>
+          Show {Math.min(hidden, WINDOW)} earlier {hidden === 1 ? 'entry' : 'entries'} ({hidden}{' '}
+          above)
+        </button>
+      )}
+      {visible.map((entry) => (
         <Entry key={entry.seq} entry={entry} />
       ))}
       {partial && (
@@ -57,7 +86,11 @@ function Entry({ entry }: { entry: TranscriptEntry }): JSX.Element | null {
       return (
         <div className="msg assistant">
           <div className="who">Claude</div>
-          <div className="text">{entry.text}</div>
+          {/* Sanitised, raw HTML off (SPEC §2). The user's own text stays plain: it is what they
+              typed, and rendering it would eat the backticks they meant literally. */}
+          <div className="text">
+            <Markdown>{entry.text}</Markdown>
+          </div>
         </div>
       )
 

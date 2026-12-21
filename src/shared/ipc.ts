@@ -14,6 +14,9 @@ import type {
   ApprovalAnswer,
   AutoRebaseRun,
   BaseStatus,
+  Capability,
+  CapabilityDetail,
+  Diagnostic,
   ContextDoc,
   ContextDocSummary,
   ContextExtra,
@@ -41,6 +44,7 @@ import type {
   Ticket,
   TicketStatus,
   TicketSummary,
+  TodayOverview,
   TranscriptEntry,
   UntrackedCandidate,
   Worktree,
@@ -267,6 +271,34 @@ export interface Commands {
   'prs.reviews': [{ projectId: string; number?: number }, PrReview[]]
   /** The findings markdown, or null when the review wrote none. */
   'prs.findings': [{ reviewId: string }, string | null]
+
+  /** Today (SPEC §12): one block per project, plus the global strip. */
+  'today.overview': [void, TodayOverview]
+  /**
+   * Marks now as "seen", which is what *Changed while you were away* is measured against. Called
+   * when Today has been read — not on every navigation, or the window would always be empty.
+   */
+  'today.markSeen': [void, void]
+
+  /** Agents, skills and commands on disk, with usage attributed from the event stream (SPEC §11). */
+  'capabilities.list': [{ projectId: string }, Capability[]]
+  'capabilities.get': [
+    { projectId: string; kind: Capability['kind']; name: string },
+    CapabilityDetail | null,
+  ]
+  /** Writes the file in place, with its frontmatter validated. Never reformats it. */
+  'capabilities.write': [
+    { projectId: string; kind: Capability['kind']; name: string; text: string },
+    CapabilityDetail | null,
+  ]
+  /** The file as it is on disk, for the editor. */
+  'capabilities.read': [{ projectId: string; kind: Capability['kind']; name: string }, string]
+
+  /**
+   * The preflight (M5). Runs the projects' `${cmd:…}` credential helpers, so it is deliberately
+   * on-demand rather than on startup — a screen someone opened, not a cost they did not ask for.
+   */
+  'diagnostics.run': [void, Diagnostic[]]
 }
 
 /** One entry in the role picker. */

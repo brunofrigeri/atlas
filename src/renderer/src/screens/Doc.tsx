@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { invoke } from '../bridge'
+import { Markdown } from '../components/Markdown'
 import { errorMessage, useCommandQuery } from '../data'
 
 /**
@@ -63,7 +64,11 @@ export function Doc(): JSX.Element {
         </div>
       )}
 
-      <div className="doc-body">{data.body}</div>
+      {/* Rendered, sanitised, with raw HTML off (SPEC §2). A context document is read far more
+          often than it is written, and the headings and lists in it are the structure. */}
+      <div className="doc-body">
+        <Markdown>{data.body}</Markdown>
+      </div>
 
       <AppendBox projectId={projectId} docId={id} scope={data.scope} />
     </div>

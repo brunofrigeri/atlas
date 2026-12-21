@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execa } from 'execa'
 import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
@@ -29,6 +30,9 @@ import {
   setTicketStatus,
 } from './project-service'
 import { countsOf, pollProject, queueOf } from './pr-poller'
+import { todayOverview, writeLastSeen } from './today-service'
+import { capabilityDetail, listCapabilities, writeCapability } from './capabilities'
+import { runDiagnostics } from './diagnostics'
 import {
   readFindings,
   reviewChoices,
@@ -293,6 +297,25 @@ const handlers: Handlers = {
   'prs.startReview': (input) => startReview(input),
   'prs.reviews': ({ projectId, number }) => reviewsFor(projectId, number),
   'prs.findings': ({ reviewId }) => readFindings(reviewId),
+
+  // Today (SPEC §12)
+  'today.overview': () => todayOverview(),
+  'today.markSeen': () => writeLastSeen(),
+
+  // Agents & skills (SPEC §11)
+  'capabilities.list': ({ projectId }) => listCapabilities(projectId),
+  'capabilities.get': ({ projectId, kind, name }) => capabilityDetail(projectId, kind, name),
+  'capabilities.write': ({ projectId, kind, name, text }) =>
+    writeCapability(projectId, kind, name, text),
+  'capabilities.read': ({ projectId, kind, name }) => {
+    const found = listCapabilities(projectId).find(
+      (entry) => entry.kind === kind && entry.name === name,
+    )
+    if (!found) throw new Error(`no ${kind} called ${name}`)
+    return readFileSync(found.path, 'utf8')
+  },
+
+  'diagnostics.run': () => runDiagnostics(),
 }
 
 export function registerCommands(): void {

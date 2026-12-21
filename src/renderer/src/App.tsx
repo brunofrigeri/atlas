@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState, type JSX } from 'react'
 import { createHashRouter, NavLink, Outlet, RouterProvider, useNavigate } from 'react-router-dom'
-import { invoke, useAtlasEvents, useCommand } from './bridge'
+import { invoke, useAtlasEvents } from './bridge'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient, useLiveInvalidation } from './data'
 import { useSessionEvents } from './session-stream'
+import { KeyboardMap } from './components/KeyboardMap'
+import { Palette } from './components/Palette'
 import { Chat } from './screens/Chat'
 import { Doc } from './screens/Doc'
+import { Diagnostics } from './screens/Diagnostics'
 import { Prs } from './screens/Prs'
+import { Skills } from './screens/Skills'
 import { Project } from './screens/Project'
 import { Projects } from './screens/Projects'
 import { SubProject } from './screens/SubProject'
 import { Today } from './screens/Today'
-import { Stub } from './screens/Stub'
 
 const THEME_KEY = 'ui.theme'
 
@@ -55,6 +58,8 @@ function Shell(): JSX.Element {
   // session and pending indicators that live here belong to M2, and a running log of event names
   // is a developer's view, not the product's.
   const [ready, setReady] = useState(false)
+  const [palette, setPalette] = useState(false)
+  const [keys, setKeys] = useState(false)
   const navigate = useNavigate()
 
   // The smoke run drives the app through the router rather than through `location.hash`: a hash
@@ -71,13 +76,26 @@ function Shell(): JSX.Element {
   // or coming back to a running session would show a hole where the turn was.
   useSessionEvents()
 
-  // Back navigation (SPEC §3): the PR screen is reachable from anywhere and belongs nowhere in the
-  // hierarchy, so a breadcrumb alone cannot get you home.
+  /*
+   * The global keys (SPEC §3 visual language). Three of them, and each one is also a control you
+   * can click: `⌘[` back, `⌘K` palette, `⌘/` the map.
+   *
+   * Registered on the window rather than on a focused element, because all three have to work from
+   * inside a textarea — which is where you are when you want them.
+   */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key === '[') {
+      if (!e.metaKey) return
+      if (e.key === '[') {
         e.preventDefault()
         navigate(-1)
+      } else if (e.key === 'k') {
+        e.preventDefault()
+        // Toggle: ⌘K with the palette open closes it, which is what every other palette does.
+        setPalette((open) => !open)
+      } else if (e.key === '/') {
+        e.preventDefault()
+        setKeys((open) => !open)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -115,6 +133,12 @@ function Shell(): JSX.Element {
             connecting…
           </span>
         )}
+        <button className="btn sm" onClick={() => setPalette(true)} title="Command palette  ⌘K">
+          ⌘K
+        </button>
+        <button className="btn sm" onClick={() => setKeys(true)} title="Keyboard  ⌘/">
+          ?
+        </button>
         <button className="btn sm" onClick={toggleTheme}>
           {theme === 'dark' ? 'Light' : 'Dark'}
         </button>
@@ -123,37 +147,9 @@ function Shell(): JSX.Element {
       <div className="body">
         <Outlet />
       </div>
-    </div>
-  )
-}
 
-function Health(): JSX.Element {
-  const { data, error } = useCommand('health', undefined)
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Health</h1>
-      </div>
-      <div className="page-sub">M0 — proves the IPC round-trip and the database are real.</div>
-      {error && <div className="stub">Command failed: {error}</div>}
-      {data && (
-        <div className="kv">
-          <div>app version</div>
-          <div>{data.version}</div>
-          <div>electron</div>
-          <div className="mono">{data.electron}</div>
-          <div>node</div>
-          <div className="mono">{data.node}</div>
-          <div>chrome</div>
-          <div className="mono">{data.chrome}</div>
-          <div>database</div>
-          <div className="mono">{data.dbPath}</div>
-          <div>schema version</div>
-          <div className="mono">{data.schemaVersion}</div>
-          <div>started</div>
-          <div className="mono">{data.startedAt}</div>
-        </div>
-      )}
+      {palette && <Palette onClose={() => setPalette(false)} />}
+      {keys && <KeyboardMap onClose={() => setKeys(false)} />}
     </div>
   )
 }
@@ -173,9 +169,9 @@ const router = createHashRouter([
       { path: 'p/:projectId/t/:ticketId', element: <Chat /> },
       { path: 'p/:projectId/sessions', element: <Chat /> },
       { path: 'prs', element: <Prs /> },
-      { path: 'skills', element: <Stub title="Agents & skills" milestone="M5" /> },
+      { path: 'skills', element: <Skills /> },
       { path: 'p/:projectId/doc/:docId', element: <Doc /> },
-      { path: 'health', element: <Health /> },
+      { path: 'health', element: <Diagnostics /> },
     ],
   },
 ])

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PermissionMode, SessionSummary } from '@shared/types'
@@ -32,6 +32,21 @@ export function Chat(): JSX.Element {
     const first = sessions.data?.[0]
     if (!selected && first) setParams({ session: first.id }, { replace: true })
   }, [sessions.data, selected, setParams])
+
+  // ⌘1…⌘9 switch between this screen's sessions, in the order the sidebar lists them. Nine is not
+  // a limit anyone will reach — `MAX_LIVE_SESSIONS` is eight.
+  useEffect(() => {
+    // `KeyboardEvent` here is React's — the DOM one has to be named explicitly.
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!event.metaKey || event.key < '1' || event.key > '9') return
+      const target = sessions.data?.[Number(event.key) - 1]
+      if (!target) return
+      event.preventDefault()
+      setParams({ session: target.id })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sessions.data, setParams])
 
   return (
     <div className="chat">
@@ -186,6 +201,64 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
   const session = detail.data?.session
   const running = session?.state === 'running'
 
+  /*
+   * `Esc Esc` interrupts, and `A` / `D` answer an approval.
+   *
+   * Esc twice because one Esc is what you press to dismiss something — killing a turn that has been
+   * running for two minutes on a stray keystroke is unforgivable. The two presses must be within a
+   * second of each other, so an Esc now and an Esc in a minute are not a pair.
+   *
+   * `A`/`D` only when the composer does not have focus: the letter `a` belongs to whatever you are
+   * typing, always.
+   */
+  const lastEscape = useRef(0)
+  const answer = useCallback(
+    async (approvalId: string, decision: 'allow' | 'deny') => {
+      await invoke('sessions.answer', {
+        approvalId,
+        decision,
+        ...(decision === 'deny' ? { message: 'denied in atlas' } : {}),
+      })
+      useStreamStore.getState().clearApproval(approvalId)
+    },
+    [],
+  )
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target?.tagName === 'TEXTAREA' || target?.tagName === 'INPUT' || target?.isContentEditable
+
+      if (event.key === 'Escape' && running) {
+        const now = Date.now()
+        if (now - lastEscape.current < 1000) {
+          lastEscape.current = 0
+          void invoke('sessions.interrupt', { id: sessionId })
+        } else {
+          lastEscape.current = now
+        }
+        return
+      }
+      if (typing || event.metaKey || event.ctrlKey) return
+
+      const approval = (useStreamStore.getState().sessions[sessionId]?.pending ?? [])[0]
+      if (!approval) return
+      // An `AskUserQuestion` has choices to make; allowing it blind sends an empty answer, which
+      // the model reads as "dismissed". So the shortcut deliberately skips those.
+      if (approval.questions && approval.questions.length > 0) return
+
+      if (event.key === 'a' || event.key === 'A') {
+        event.preventDefault()
+        void answer(approval.id, 'allow')
+      } else if (event.key === 'd' || event.key === 'D') {
+        event.preventDefault()
+        void answer(approval.id, 'deny')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sessionId, running, answer])
+
   async function send(): Promise<void> {
     const value = text.trim()
     if (!value) return
@@ -205,7 +278,8 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     // Enter sends, Shift+Enter is a newline: this is a chat, and a prompt is usually one line.
-    if (event.key === 'Enter' && !event.shiftKey) {
+    // ⌘Enter sends too, for fingers that learned it elsewhere.
+    if (event.key === 'Enter' && (event.metaKey || !event.shiftKey)) {
       event.preventDefault()
       void send()
     }

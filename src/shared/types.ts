@@ -269,6 +269,154 @@ export interface PrReview {
   finishedAt: string | null
 }
 
+/**
+ * One row of the preflight (M5). Each carries the fix as well as the verdict: a diagnostic that
+ * only says "missing" leaves the reader where they were.
+ */
+export interface Diagnostic {
+  id: string
+  label: string
+  status: 'ok' | 'warn' | 'error'
+  /** Never a credential value — the mechanism only, as everywhere else. */
+  detail: string
+  fix: string | null
+}
+
+/* ------------------------------------------- agents & skills (SPEC §11) */
+
+/**
+ * An agent, skill or command read from disk. atlas does not own, version or copy these files — the
+ * repo and the dotfiles already have git (SPEC §11).
+ */
+export interface Capability {
+  name: string
+  kind: 'agent' | 'skill' | 'command'
+  description: string
+  source: 'project' | 'user' | 'plugin'
+  /** Absolute path to the file, which the detail view shows as the thing it is editing. */
+  path: string
+  model?: string
+  /** A session with `role: <name>` is one run; a `Skill` tool call is one run (SPEC §11). */
+  runs: number
+  runsThisWeek: number
+  /**
+   * The total cost of the sessions this ran in — *not* of the capability itself. A session can run
+   * several skills, so this over-attributes, and the UI says so rather than implying a per-skill
+   * bill the event stream cannot support.
+   */
+  sessionSpendUsd: number
+  lastUsedAt: string | null
+}
+
+/** One past run, for the detail view's "recent runs". */
+export interface CapabilityRun {
+  sessionId: string
+  projectId: string
+  title: string
+  at: string
+  costUsd: number
+}
+
+/**
+ * A local file that shadows another copy of the same capability, or that differs from what the
+ * repo's own branch has. Called out because a stale override is invisible until it misbehaves.
+ */
+export interface CapabilityOverride {
+  /** What this file shadows: a user-level or plugin copy with the same name. */
+  shadows: 'user' | 'plugin' | null
+  shadowedPath: string | null
+  /** Tracked in git and modified, or not tracked at all. */
+  gitState: 'clean' | 'modified' | 'untracked' | 'unknown'
+  /** `git diff` against the index, when there is one to show. */
+  diff: string | null
+}
+
+export interface CapabilityDetail {
+  capability: Capability
+  /** The frontmatter as written, for the table. Unparsed values, so nothing is silently coerced. */
+  frontmatter: Record<string, string>
+  /** The markdown below the frontmatter. */
+  body: string
+  override: CapabilityOverride
+  recentRuns: CapabilityRun[]
+}
+
+/* --------------------------------------------------------- Today (SPEC §12) */
+
+/**
+ * One *Where you left off* row.
+ *
+ * The quoted last message and how it stopped are both load-bearing: the quote is what restores
+ * context, and "interrupted mid-turn" means something different from "ended cleanly" when you are
+ * deciding what to pick up.
+ */
+export interface ResumePoint {
+  sessionId: string
+  projectId: string
+  ticketId: string | null
+  /** The sub-ticket's key, or null for a project session. */
+  ticketKey: string | null
+  title: string
+  /** The last assistant message, quoted. Empty when the session never reached the model. */
+  lastMessage: string
+  stop: 'awaiting_approval' | 'running' | 'interrupted' | 'error' | 'ended'
+  /** The command for an approval, the error for a failure, what it produced for a clean end. */
+  stopDetail: string | null
+  /**
+   * Only read for an interrupted session, and only then: it costs a git call, and it answers the
+   * one question an interruption raises — "did I lose anything".
+   */
+  worktreeClean: boolean | null
+  lastActivityAt: string
+  /** Where clicking the row goes. */
+  to: string
+}
+
+/** Something that cannot move without you. Every one of these is an action, not a statistic. */
+export interface WaitingItem {
+  kind: 'approval' | 'held_worktree' | 'proposal' | 'pr_approved' | 'pr_changes_requested'
+  label: string
+  detail: string
+  to: string
+}
+
+/** Something that moved while you were away. Only ever informational. */
+export interface ChangedItem {
+  kind: 'context' | 'pr'
+  label: string
+  detail: string
+  at: string
+  to: string
+}
+
+export interface TodayBlock {
+  projectId: string
+  projectName: string
+  /** Null for a project nothing has happened in yet. */
+  lastActivityAt: string | null
+  /** Nothing to resume, nothing waiting, nothing changed — collapses to one line (SPEC §12). */
+  quiet: boolean
+  resume: ResumePoint[]
+  waiting: WaitingItem[]
+  changed: ChangedItem[]
+  usage: UsageTotals
+}
+
+export interface TodayOverview {
+  /** Written on window blur and close. Null on a first run. */
+  lastSeenAt: string | null
+  /**
+   * Whole days since `lastSeenAt`. The copy says "since you were last here, N days ago" rather
+   * than implying yesterday, because after a week away "yesterday" is a lie (SPEC §12).
+   */
+  daysSince: number | null
+  blocks: TodayBlock[]
+  /** The one global strip above all blocks. */
+  usage: UsageTotals
+  liveSessions: number
+  pendingApprovals: number
+}
+
 export interface Worktree {
   id: string
   ticketId: string
