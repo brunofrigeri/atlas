@@ -75,6 +75,19 @@ Sessions read and write them through three tools (`context_write`, `context_read
 `context_search`). Writes to `ticket` and `subproject` scope land immediately; `project` and `topic`
 become a proposal on the project screen, and nothing is written until it is accepted.
 
+Two sibling sessions, end to end — **this one spends real tokens** (about $0.65 on Opus):
+
+```bash
+pnpm build
+REPO=$(node scripts/make-fixture-repo.mjs)
+ATLAS_HOME=$(mktemp -d) pnpm exec electron . --context-smoke="$REPO"
+```
+
+Session B is prompted and goes idle **before** A writes anything, so B's system prompt is already
+fixed; when B later answers with the number A recorded, the only path it could have arrived by is
+the `UserPromptSubmit` hook. The run also checks that a `project`-scope write became a proposal and
+left `project.md` byte-identical. It exits non-zero unless all four checks pass.
+
 ## Native module gotcha
 
 `better-sqlite3` is native, so its binary must match **Electron's** ABI, not your system Node's.

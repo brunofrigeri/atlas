@@ -92,6 +92,8 @@ app.whenReady().then(() => {
   if (smokeArg) void smoke(window, smokeArg.slice('--smoke='.length))
   const sessionArg = process.argv.find((arg) => arg.startsWith('--session-smoke='))
   if (sessionArg) void sessionSmoke(window, sessionArg.slice('--session-smoke='.length))
+  const contextArg = process.argv.find((arg) => arg.startsWith('--context-smoke='))
+  if (contextArg) void contextSmoke(window, contextArg.slice('--context-smoke='.length))
   bus.emit({ type: 'app.ready', at: new Date().toISOString() })
 
   // M0 proof that the event path works end to end. Replaced in M2 by real session events.
@@ -408,6 +410,143 @@ async function sessionSmoke(window: BrowserWindow, repo: string): Promise<void> 
     app.exit(ok ? 0 : 1)
   } catch (error) {
     console.error('session smoke failed', error)
+    app.exit(1)
+  }
+}
+
+/**
+ * `electron . --context-smoke=<repo path>` is the M3 definition of done, against a real model.
+ *
+ * The tests prove the files, the index, the selection and the delivery; none of them can prove that
+ * a model, handed these tool descriptions, uses them. This run answers the three questions only a
+ * subprocess can: the in-process MCP server is reachable, a `project`-scope write really becomes a
+ * proposal instead of a file, and the `UserPromptSubmit` hook reaches a session that is **already
+ * running** — the only path by which a sibling's decision can arrive mid-session.
+ *
+ * Two sessions on two sub-tickets of one sub-project, which is the arrangement the whole scope
+ * system exists for. It spends real tokens, so it is never part of `pnpm test`.
+ */
+async function contextSmoke(window: BrowserWindow, repo: string): Promise<void> {
+  try {
+    await new Promise<void>((done) => window.webContents.once('did-finish-load', () => done()))
+    const result = await window.webContents.executeJavaScript(
+      `(async () => {
+         const api = window.atlas;
+         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+         let lastSeen = null;
+
+         // Allow whatever parks on canUseTool. The approval round trip is M2's test; here an
+         // unanswered tool call would just hang the run, and the MCP tools go through it too.
+         const allowPending = async () => {
+           for (const approval of await api.invoke('sessions.pending')) {
+             const answers = (approval.questions ?? []).reduce(
+               (acc, q) => ({ ...acc, [q.question]: q.options[0].label }), {},
+             );
+             await api.invoke('sessions.answer', { approvalId: approval.id, decision: 'allow', answers });
+           }
+         };
+
+         const settle = async (id, ms = 240000) => {
+           const deadline = Date.now() + ms;
+           while (Date.now() < deadline) {
+             await allowPending();
+             const detail = await api.invoke('sessions.get', { id });
+             lastSeen = {
+               state: detail.session.state,
+               auth: detail.authLabel,
+               transcript: detail.transcript.map((e) => e.kind + ' ' + (e.name ?? '') + ': ' + String(e.text ?? e.summary ?? '').slice(0, 140)),
+             };
+             if (detail.session.state === 'idle') return detail;
+             await wait(500);
+           }
+           throw new Error('timed out waiting for the session: ' + JSON.stringify(lastSeen));
+         };
+
+         const project = await api.invoke('projects.add', { root: ${JSON.stringify(repo)} });
+         const sub = await api.invoke('subProjects.create', {
+           projectId: project.id, title: 'Agenda', key: 'SCHED-8000',
+         });
+         const mk = (key, title) => api.invoke('tickets.create', {
+           projectId: project.id, subProjectId: sub.id, key, title,
+           baseType: 'branch', createWorktree: true,
+         });
+         const ticketA = await mk('SCHED-8001', 'Agenda grid');
+         const ticketB = await mk('SCHED-8002', 'Agenda rows');
+
+         const open = (ticketId, title) => api.invoke('sessions.create', {
+           projectId: project.id, ticketId, title, permissionMode: 'default',
+         });
+         const sessionA = await open(ticketA.id, 'A');
+         const sessionB = await open(ticketB.id, 'B');
+
+         // B starts FIRST and goes idle, so its system prompt is already fixed. Anything A writes
+         // from here can only reach B through the hook — which is the point of the whole exercise.
+         await api.invoke('sessions.send', { id: sessionB.id, text: 'Reply with the single word READY and nothing else.' });
+         const bReady = await settle(sessionB.id);
+
+         // A writes at sub-project scope: "a sibling sub-ticket must know".
+         await api.invoke('sessions.send', {
+           id: sessionA.id,
+           text: 'Record this for the other sub-tickets using your context tools, at the scope whose test is "a sibling sub-ticket must know": the all-day band in the agenda grid is fixed at 48px, and timed blocks are duration-proportional below it. Write it and then stop.',
+         });
+         const aWrote = await settle(sessionA.id);
+         const subDoc = await api.invoke('context.get', {
+           projectId: project.id, docId: 'contexts/subprojects/sched-8000.md',
+         });
+
+         // And at project scope, which must NOT write a file.
+         const projectDocBefore = await api.invoke('context.get', { projectId: project.id, docId: 'contexts/project.md' });
+         await api.invoke('sessions.send', {
+           id: sessionA.id,
+           text: 'Now record one more thing, at the scope whose test is "true for the repo regardless of what we build": this repo pins pnpm as its package manager. Write it and then stop.',
+         });
+         const aProposed = await settle(sessionA.id);
+         const proposals = await api.invoke('context.proposals', { projectId: project.id });
+         const projectDocAfter = await api.invoke('context.get', { projectId: project.id, docId: 'contexts/project.md' });
+
+         // B's next turn. No tools: the only way it can answer is the additionalContext the hook
+         // added to this very prompt.
+         await api.invoke('sessions.send', {
+           id: sessionB.id,
+           text: 'Without using any tool, answer from what you have been told: what is the all-day band fixed at, in pixels? Answer with just the number and the unit.',
+         });
+         const bAnswered = await settle(sessionB.id);
+
+         const text = (detail) => detail.transcript.filter((e) => e.kind === 'assistant').map((e) => e.text).join('\\n');
+         const say = (entry) => entry.kind + (entry.kind === 'tool' ? ' ' + entry.name + ' [' + entry.state + ']' : entry.text ? ' ' + String(entry.text).slice(0, 100).replace(/\\n/g, ' ') : '');
+
+         return {
+           authLabel: aWrote.authLabel,
+           toolCalls: [...aWrote.transcript, ...aProposed.transcript].filter((e) => e.kind === 'tool').map((e) => e.name),
+           subDoc: subDoc ? subDoc.body : null,
+           proposals: proposals.map((p) => p.scope + ': ' + p.title + ' — ' + p.body.slice(0, 100)),
+           projectDocUnchanged: (projectDocBefore ? projectDocBefore.body : null) === (projectDocAfter ? projectDocAfter.body : null),
+           bReady: text(bReady).slice(0, 60),
+           bAnswer: text(bAnswered).slice(-200),
+           transcriptA: aWrote.transcript.map(say),
+           transcriptB: bAnswered.transcript.map(say),
+           cost: aProposed.session.usage.totalCostUsd + bAnswered.session.usage.totalCostUsd,
+         };
+       })()`,
+    )
+    console.log('context-smoke', JSON.stringify(result, null, 2))
+
+    const calledTheTool = (result.toolCalls as string[]).some((name) => /context_write/.test(name))
+    const wroteTheDoc = /48\s*px/i.test(String(result.subDoc ?? ''))
+    const proposedNotWrote =
+      (result.proposals as string[]).length > 0 && result.projectDocUnchanged === true
+    // The one check that can only pass through the hook: B was idle before A wrote a word.
+    const siblingHeard = /48/.test(String(result.bAnswer ?? ''))
+
+    console.log('context-smoke checks', {
+      calledTheTool,
+      wroteTheDoc,
+      proposedNotWrote,
+      siblingHeard,
+    })
+    app.exit(calledTheTool && wroteTheDoc && proposedNotWrote && siblingHeard ? 0 : 1)
+  } catch (error) {
+    console.error('context smoke failed', error)
     app.exit(1)
   }
 }
