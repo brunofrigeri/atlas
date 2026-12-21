@@ -1141,6 +1141,24 @@ details.grp .inner {
   padding-top: 6px;
 }
 
+/* A disclosure that costs a network call, so it looks like a link rather than a button: a button
+   invites a press, and this one should be pressed only when you actually want the answer. */
+.linkish {
+  background: none;
+  border: 0;
+  padding: 4px 0 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.linkish:hover {
+  color: var(--ink);
+}
+
 .conflicts {
   margin: 6px 0 0;
   padding-left: 18px;

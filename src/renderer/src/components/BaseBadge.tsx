@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { BaseStatus, RebaseResult } from '@shared/types'
+import type { BaseStatus, PrState, RebaseResult } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage } from '../data'
 
@@ -83,6 +83,90 @@ export function BaseBadge({ status }: { status: BaseStatus }): JSX.Element | nul
 
       {error && <div className="errbox">{error}</div>}
       {result && <Outcome result={result} onUndo={() => void act('tickets.undoRebase')} busy={busy} />}
+      <PrLine ticketId={status.ticketId} baseMerged={status.baseMergedIntoDefault} />
+    </div>
+  )
+}
+
+/**
+ * The pull request line (SPEC §7): a stacked draft PR against the base branch, retargeted when the
+ * base lands.
+ *
+ * Fetched only when this line is expanded, because it shells out to `gh` — which means the network,
+ * and a row that waits on the network to render is a row that feels broken.
+ */
+function PrLine({ ticketId, baseMerged }: { ticketId: string; baseMerged: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [state, setState] = useState<PrState | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function load(): Promise<void> {
+    setBusy(true)
+    try {
+      setState(await invoke('tickets.prState', { id: ticketId }))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function act(command: 'tickets.openDraftPr' | 'tickets.retargetPr'): Promise<void> {
+    setBusy(true)
+    try {
+      setState(await invoke(command, { id: ticketId }))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        className="linkish"
+        onClick={() => {
+          setOpen(true)
+          void load()
+        }}
+      >
+        Pull request…
+      </button>
+    )
+  }
+
+  if (busy && !state) return <div className="muted">Asking gh…</div>
+
+  return (
+    <div className="base-h">
+      {state?.pr ? (
+        <>
+          <a className="mono" href={state.pr.url} target="_blank" rel="noreferrer">
+            #{state.pr.number}
+          </a>
+          <span className="muted">
+            {state.pr.isDraft ? 'draft' : 'ready'} → {state.pr.baseRefName}
+          </span>
+          <span className="spacer" />
+          {/* Retargeting the branch and retargeting its PR are the same moment, but separate acts:
+              one rewrites history, the other changes what a reviewer is asked to look at. */}
+          {baseMerged && state.pr.baseRefName !== state.intendedBase && (
+            <button className="btn sm" disabled={busy} onClick={() => void act('tickets.retargetPr')}>
+              Point PR at {state.intendedBase}
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="muted">
+            no pull request{state?.pushed ? '' : ' — the branch is not pushed yet'}
+          </span>
+          <span className="spacer" />
+          {state?.available && (
+            <button className="btn sm" disabled={busy} onClick={() => void act('tickets.openDraftPr')}>
+              {busy ? 'Opening…' : `Push & open draft PR → ${state.intendedBase}`}
+            </button>
+          )}
+        </>
+      )}
+      {state?.error && <span className="err">{state.error}</span>}
     </div>
   )
 }

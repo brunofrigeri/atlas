@@ -24,6 +24,7 @@ const { conflictPrompt, rebaseTicket, retargetTicket, undoRebase, undoableRebase
 )
 const { projectConfig } = await import('../src/main/worktree-service')
 const { autoRebaseProject } = await import('../src/main/auto-rebase')
+const { prStateOf } = await import('../src/main/pr-service')
 const { writeConfig } = await import('../src/main/project-config')
 const { getWorktreeByTicket } = await import('../src/main/store/worktrees')
 const { getTicket } = await import('../src/main/store/tickets')
@@ -345,5 +346,26 @@ describe('auto-rebase', () => {
     expect(await statusOf('SCHED-11')).toMatchObject({ refusal: null })
     expect(readFileSync(join(pathOf('SCHED-11'), 'fight.ts'), 'utf8')).toContain('"dependent"')
     expect(fighter).toBe(tickets['SCHED-11'])
+  })
+})
+
+describe('stacked pull requests', () => {
+  it('aims a dependent’s PR at its base branch, and a plain one at develop', async () => {
+    // The intended base is computed without touching the network, which is the part worth pinning:
+    // a stack whose PRs all point at develop shows every ancestor's commits in every review.
+    const dependent = await prStateOf(tickets['SCHED-10'] ?? '')
+    expect(dependent.intendedBase).toBe('feature/SCHED-1-feed-client')
+
+    const plain = await prStateOf(tickets['SCHED-4'] ?? '')
+    expect(plain.intendedBase).toBe('develop')
+  })
+
+  it('reports a missing or signed-out gh as a sentence, not a crash', async () => {
+    // Whether `gh` is installed on the machine running the suite is not this test's business; what
+    // matters is that both answers are survivable and neither throws.
+    const state = await prStateOf(tickets['SCHED-10'] ?? '')
+    expect(typeof state.available).toBe('boolean')
+    if (!state.available) expect(state.error).toMatch(/gh/)
+    expect(state.pushed).toBe(false)
   })
 })

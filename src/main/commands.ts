@@ -3,6 +3,7 @@ import { execa } from 'execa'
 import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
 import { DB_PATH, getSchemaVersion, openDb } from './db'
 import { autoRebaseProject } from './auto-rebase'
+import { openDraftPr, prStateOf, retargetPr } from './pr-service'
 import { baseStatusesOf, baseStatusOf } from './base-status'
 import { rebaseTicket, retargetTicket, undoRebase } from './rebase-service'
 import { copyCandidates } from './project-config'
@@ -186,6 +187,9 @@ const handlers: Handlers = {
   'tickets.rebase': ({ id }) => rebaseTicket(id),
   'tickets.retarget': ({ id }) => retargetTicket(id),
   'tickets.undoRebase': ({ id }) => undoRebase(id),
+  'tickets.prState': ({ id }) => prStateOf(id),
+  'tickets.openDraftPr': ({ id }) => openDraftPr(id),
+  'tickets.retargetPr': ({ id }) => retargetPr(id),
 
   'tickets.remove': ({ id }) => {
     const ticket = requireTicket(id)

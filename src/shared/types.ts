@@ -123,6 +123,27 @@ export interface RebaseResult {
   sessionId?: string
 }
 
+/** A sub-ticket's pull request, as far as `gh` can tell (SPEC §7). */
+export interface PrState {
+  ticketId: string
+  /** Whether `gh` is installed and signed in. Everything else works without it. */
+  available: boolean
+  /** Whether the branch exists on the remote — a PR cannot be opened for a local-only branch. */
+  pushed: boolean
+  pr: {
+    number: number
+    url: string
+    state: string
+    isDraft: boolean
+    baseRefName: string
+    headRefName: string
+    title: string
+  } | null
+  /** Where this sub-ticket's PR should point: its base ticket's branch, or the default branch. */
+  intendedBase: string
+  error: string | null
+}
+
 /** One pass of the opt-in auto-rebase over a project's dependents (SPEC §7). */
 export interface AutoRebaseRun {
   projectId: string

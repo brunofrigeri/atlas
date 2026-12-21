@@ -24,6 +24,7 @@ import type {
   PermissionMode,
   Project,
   ProjectConfig,
+  PrState,
   ProjectSummary,
   RebaseResult,
   RemovalResult,
@@ -234,6 +235,13 @@ export interface Commands {
 
   /** Run the opt-in auto-rebase now. Returns an empty run when the project has it switched off. */
   'projects.autoRebase': [{ id: string }, AutoRebaseRun]
+
+  /** This sub-ticket's pull request, and whether one could be opened (SPEC §7). */
+  'tickets.prState': [{ id: string }, PrState]
+  /** Pushes the branch and opens a draft PR against its base. Only ever from a button. */
+  'tickets.openDraftPr': [{ id: string }, PrState]
+  /** Points an open PR at the default branch, after its base landed. */
+  'tickets.retargetPr': [{ id: string }, PrState]
 }
 
 /** One entry in the role picker. */
