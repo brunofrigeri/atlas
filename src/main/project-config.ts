@@ -37,6 +37,11 @@ const configSchema = z.object({
   // a valid file, and a migration that rewrites someone's config to add an empty array is a
   // migration that can only go wrong.
   reviewSkills: z.array(z.string()).default([]),
+  /**
+   * The branch a ticket reaches for human QA before its PR merges (chronos calls it `staging`).
+   * Empty — the default — means this repo has no such step, and the `qa` status never appears.
+   */
+  qaBranch: z.string().default(''),
 })
 
 export function configPath(root: string): string {
@@ -50,7 +55,7 @@ export function configPath(root: string): string {
  */
 export function defaultConfig(
   root: string,
-  facts: { defaultBranch?: string | null; remote?: string | null },
+  facts: { defaultBranch?: string | null; remote?: string | null; qaBranch?: string | null },
 ): ProjectConfig {
   const has = (file: string) => existsSync(join(root, file))
 
@@ -81,6 +86,9 @@ export function defaultConfig(
     reviewSkills: ['code-review', 'security-review'].filter((name) =>
       has(join('.claude', 'skills', name, 'SKILL.md')),
     ),
+    // Only set where such a branch actually exists: inventing one would put every ticket's `qa`
+    // check behind a ref that never resolves.
+    qaBranch: facts.qaBranch ?? '',
   }
 }
 
@@ -114,7 +122,7 @@ export function writeConfig(root: string, config: ProjectConfig): ProjectConfig 
 /** Reads, creating the file with defaults the first time. */
 export function ensureConfig(
   root: string,
-  facts: { defaultBranch?: string | null; remote?: string | null },
+  facts: { defaultBranch?: string | null; remote?: string | null; qaBranch?: string | null },
 ): ProjectConfig {
   return readConfig(root) ?? writeConfig(root, defaultConfig(root, facts))
 }

@@ -29,7 +29,9 @@ const { insertSession, appendTranscript, updateSession } = await import(
 const { closeDb } = await import('../src/main/db')
 const { replacePullRequests } = await import('../src/main/store/pull-requests')
 const { getTicket } = await import('../src/main/store/tickets')
-const { refreshTicketStatuses } = await import('../src/main/project-service')
+const { refreshTicketStatuses, setProjectConfig } = await import('../src/main/project-service')
+const { projectConfig } = await import('../src/main/worktree-service')
+const { requireProject } = await import('../src/main/store/projects')
 
 let root = ''
 let projectId = ''
@@ -261,27 +263,7 @@ describe('sub-ticket status from the PR cache', () => {
   // The facts the poller caches have to reach the derivation, or three of SPEC §4's six states are
   // unreachable no matter what GitHub says.
   function pr(overrides: Partial<PullRequestRecord>): PullRequestRecord {
-    const now = new Date().toISOString()
-    return {
-      projectId,
-      number: 1,
-      url: 'https://github.com/x/y/pull/1',
-      title: 'Feed client',
-      state: 'OPEN',
-      isDraft: false,
-      author: 'someone',
-      baseRefName: 'develop',
-      headRefName: branch,
-      reviewDecision: '',
-      reviewRequestedFromMe: false,
-      mine: true,
-      reviewedByMe: false,
-      createdAt: now,
-      updatedAt: now,
-      mergedAt: null,
-      fetchedAt: now,
-      ...overrides,
-    }
+    return prFor(projectId, branch, overrides)
   }
 
   it('reads in_review off an open PR on the ticket branch', async () => {
@@ -306,3 +288,69 @@ describe('sub-ticket status from the PR cache', () => {
     expect(getTicket(ticketId)?.status).toBe('in_review')
   })
 })
+
+describe('the facts that cost a subprocess', () => {
+  it('reads qa off a branch that has reached the QA branch', async () => {
+    // The fixture repo has no `staging`, so the project was configured without one: the check must
+    // not fire at all, and a merged-to-staging branch still reads in_review.
+    const config = projectConfig(requireProject(projectId).root)
+    expect(config.qaBranch).toBe('')
+
+    // The ticket was created without a worktree, so its branch does not exist yet: give it a
+    // commit, then merge that into a fresh `staging`.
+    execFileSync('git', ['checkout', '-b', branch], { cwd: root })
+    writeFileSync(join(root, 'feed.ts'), 'export const feed = 1\n')
+    execFileSync('git', ['add', '-A'], { cwd: root })
+    execFileSync('git', ['commit', '-m', 'feed client'], { cwd: root })
+    execFileSync('git', ['checkout', 'develop'], { cwd: root })
+    execFileSync('git', ['checkout', '-b', 'staging'], { cwd: root })
+    execFileSync('git', ['merge', '--no-ff', '--no-edit', branch], { cwd: root })
+    execFileSync('git', ['push', '-u', 'origin', 'staging'], { cwd: root })
+    execFileSync('git', ['checkout', 'develop'], { cwd: root })
+
+    replacePullRequests(projectId, [prFor(projectId, branch, {})])
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('in_review')
+
+    // Now the repo says it has one. `qa` outranks an open PR: the branch is past review.
+    setProjectConfig(projectId, { ...config, qaBranch: 'staging' })
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('qa')
+  })
+
+  it('keeps done ahead of qa once the PR has merged', async () => {
+    replacePullRequests(projectId, [
+      prFor(projectId, branch, { state: 'MERGED', mergedAt: new Date().toISOString() }),
+    ])
+    await refreshTicketStatuses(projectId)
+    expect(getTicket(ticketId)?.status).toBe('done')
+  })
+})
+
+function prFor(
+  projectId: string,
+  branch: string,
+  overrides: Partial<PullRequestRecord>,
+): PullRequestRecord {
+  const now = new Date().toISOString()
+  return {
+    projectId,
+    number: 1,
+    url: 'https://github.com/x/y/pull/1',
+    title: 'Feed client',
+    state: 'OPEN',
+    isDraft: false,
+    author: 'someone',
+    baseRefName: 'develop',
+    headRefName: branch,
+    reviewDecision: '',
+    reviewRequestedFromMe: false,
+    mine: true,
+    reviewedByMe: false,
+    createdAt: now,
+    updatedAt: now,
+    mergedAt: null,
+    fetchedAt: now,
+    ...overrides,
+  }
+}

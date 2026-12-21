@@ -494,6 +494,11 @@ export interface ProjectConfig {
    * (SPEC §9). Names only: the skills themselves are read from disk and never owned by atlas.
    */
   reviewSkills: string[]
+  /**
+   * The branch a ticket reaches for human QA before its PR merges (chronos: `staging`). Empty
+   * means the repo has no QA step and the `qa` status never appears (SPEC §4).
+   */
+  qaBranch: string
 }
 
 /** A candidate for the copy manifest, from `git ls-files --others --ignored`. */

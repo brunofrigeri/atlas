@@ -299,6 +299,18 @@ export async function pushBranch(root: string, remote: string, branch: string): 
 /* ------------------------------------------------- dependent branches (SPEC §7) */
 
 /**
+ * Whether a ref resolves at all. Used before asking an ancestry question about it: a repo with no
+ * QA branch should answer "not in QA", not raise.
+ */
+export async function refExists(root: string, ref: string): Promise<boolean> {
+  const { exitCode } = await execa('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+    cwd: root,
+    reject: false,
+  })
+  return exitCode === 0
+}
+
+/**
  * Whether `maybeAncestor` is contained in `descendant` — how "has the base already merged into
  * develop?" is answered without asking a forge.
  *

@@ -62,7 +62,11 @@ export async function addProject(input: { root: string }): Promise<Project> {
   const already = getProjectByRoot(root)
   if (already) throw new Error(`${already.name} is already a project (${root})`)
 
-  const config = ensureConfig(root, facts)
+  // `staging` is a convention, not a guarantee, so it becomes config only where the branch is real.
+  const qaBranch = (await git.refExists(root, `${facts.remote ?? 'origin'}/staging`))
+    ? 'staging'
+    : ''
+  const config = ensureConfig(root, { ...facts, qaBranch })
   excludeAtlasDir(await git.gitCommonDir(root))
 
   const project = insertProject({
@@ -187,10 +191,20 @@ export function setTicketStatus(id: string, status: TicketStatus | null): Ticket
  *
  * The PR facts come from the cache the poller fills, not from a `gh` call per sub-ticket: this runs
  * on every base refresh and every poll, and forty subprocesses per pass would make the cheap thing
- * expensive. Without them three of the six states — `in_review`, `qa`, and the
- * `CHANGES_REQUESTED` flavour of `blocked` — are unreachable, which is what they were until now.
+ * expensive.
+ *
+ * The other two facts do cost a subprocess each, so they are only asked where they can change the
+ * answer: `rebaseInProgress` for a ticket that still has a worktree, and the `qa` ancestry only in
+ * a repo whose config names a QA branch *and* only for tickets a merge has not already finished.
+ * A repo with no `qaBranch` never pays for the question, which is the point — `qa` is a
+ * chronos-shaped state, not a universal one.
  */
 export async function refreshTicketStatuses(projectId: string): Promise<void> {
+  const project = requireProject(projectId)
+  const config = projectConfig(project.root)
+  const qaRef = config.qaBranch ? `${config.remote}/${config.qaBranch}` : ''
+  const hasQaRef = qaRef ? await git.refExists(project.root, qaRef) : false
+
   const prs = listPullRequests(projectId)
   const byBranch = new Map<string, PullRequestRecord>()
   for (const pr of prs) {
@@ -202,10 +216,25 @@ export async function refreshTicketStatuses(projectId: string): Promise<void> {
 
   for (const ticket of listProjectTickets(projectId)) {
     const pr = byBranch.get(ticket.branch)
+    const merged = pr?.state === 'MERGED'
+    const worktreePath = ticket.worktree?.path ?? ''
+
+    const rebaseInProgress =
+      !merged && worktreePath && existsSync(worktreePath)
+        ? await git.rebaseInProgress(worktreePath)
+        : false
+
+    // `qa` means the branch has reached the QA branch. Asking after a merge is wasted work: `done`
+    // already wins over everything.
+    const onStaging =
+      !merged && hasQaRef && (await git.isAncestor(project.root, ticket.branch, qaRef))
+
     const derived = deriveTicketStatus({
       worktreeState: ticket.worktree?.state ?? null,
       prState: pr?.state ?? null,
       prReviewDecision: reviewDecisionOf(pr),
+      rebaseInProgress,
+      onStaging,
     })
     const { status, clearOverride } = effectiveStatus(derived, ticket.statusOverride)
     if (status === ticket.status && !clearOverride) continue
