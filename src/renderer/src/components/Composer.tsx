@@ -57,7 +57,13 @@ export function Composer({
   const [files, setFiles] = useState<string[]>([])
   const [empty, setEmpty] = useState(true)
 
-  const commands = useCommandQuery('sessions.commands', { projectId })
+  // Not before the project is known: the screen learns it from `sessions.get`, and asking with an
+  // empty id both throws in main and leaves the first `/` menu empty.
+  const commands = useCommandQuery(
+    'sessions.commands',
+    { projectId },
+    { enabled: Boolean(projectId) },
+  )
 
   // The menu's state has to be readable from a ProseMirror keymap, which is built once and does not
   // see React state. A ref is the bridge.
