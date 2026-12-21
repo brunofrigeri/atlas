@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { query, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import {
+  query,
+  type Options,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+  type SlashCommand,
+} from '@anthropic-ai/claude-agent-sdk'
 import type {
   ApprovalAnswer,
   PendingApproval,
@@ -107,6 +114,27 @@ export class SessionRunner {
 
   pendingApprovals(): PendingApproval[] {
     return [...this.pending.values()].map((entry) => entry.approval)
+  }
+
+  /**
+   * The slash commands this session can actually run, asked of the subprocess itself.
+   *
+   * Claude Code owns this list — its own built-ins (`/status`, `/usage`, `/context`, …) plus every
+   * skill, project command, plugin and MCP command it resolved in this working directory. atlas
+   * must not keep a copy: a hardcoded list goes stale with each Claude Code release, and a scan of
+   * `.claude/` only ever finds the half that is on disk.
+   *
+   * Null when the subprocess is not running — the caller falls back to the disk scan, which is all
+   * that can be known before a session starts.
+   */
+  async supportedCommands(): Promise<SlashCommand[] | null> {
+    if (!this.stream) return null
+    try {
+      return await this.stream.supportedCommands()
+    } catch {
+      // A subprocess that is shutting down answers nothing; the menu falls back rather than throws.
+      return null
+    }
   }
 
   /**

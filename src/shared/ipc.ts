@@ -216,8 +216,11 @@ export interface Commands {
    * the session rather than the project because a sub-ticket session works in its worktree.
    */
   'sessions.files': [{ sessionId: string; query: string }, string[]]
-  /** The composer's `/` completion: the skills `claude` would offer in this project's checkout. */
-  'sessions.commands': [{ projectId: string }, SlashCommand[]]
+  /**
+   * The composer's `/` completion. Asked of the running subprocess, which owns the real list
+   * (built-ins, skills, plugins, MCP); falls back to a scan of `.claude/` before it starts.
+   */
+  'sessions.commands': [{ sessionId: string; warm?: boolean }, SlashCommand[]]
 
   /** Context documents (SPEC §8). The reader, the picker and the proposal queue. */
   'context.list': [{ projectId: string; scope?: ContextScope }, ContextDocSummary[]]

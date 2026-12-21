@@ -338,7 +338,6 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
 
       <Composer
         sessionId={sessionId}
-        projectId={session?.projectId ?? ''}
         running={running}
         costLabel={usd(session?.usage.totalCostUsd ?? 0)}
         onSend={(prompt) => void send(prompt)}

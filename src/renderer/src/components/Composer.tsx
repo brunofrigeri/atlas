@@ -15,6 +15,7 @@ import type { SlashCommand as SlashCommandItem } from '@shared/types'
 import { tokenAt, type CompletionToken } from '@shared/composer-complete'
 import { COMMAND_NODE, docToPrompt, FILE_NODE, type PromptNode } from '@shared/prompt-doc'
 import { invoke } from '../bridge'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCommandQuery } from '../data'
 import { FileReference, SlashCommand } from './prompt/prompt-nodes'
 
@@ -39,7 +40,6 @@ const VISIBLE_ROWS = 24
 
 export function Composer({
   sessionId,
-  projectId,
   running,
   costLabel,
   onSend,
@@ -47,7 +47,6 @@ export function Composer({
   restoreRef,
 }: {
   sessionId: string
-  projectId: string
   running: boolean
   /** Shown next to Send. Formatted by the screen, which owns what a session costs. */
   costLabel: string
@@ -61,14 +60,32 @@ export function Composer({
   const [cursor, setCursor] = useState(0)
   const [files, setFiles] = useState<string[]>([])
   const [empty, setEmpty] = useState(true)
+  const client = useQueryClient()
 
-  // Not before the project is known: the screen learns it from `sessions.get`, and asking with an
-  // empty id both throws in main and leaves the first `/` menu empty.
-  const commands = useCommandQuery(
-    'sessions.commands',
-    { projectId },
-    { enabled: Boolean(projectId) },
-  )
+  /*
+   * Asked per session, because the running subprocess is what knows the real list — built-ins
+   * included. `warm: true` starts that subprocess when the menu is first opened: before it runs,
+   * all that can be known is what is on disk, which is skills and command files and none of
+   * `/status`, `/usage` or `/context`.
+   */
+  const commands = useCommandQuery('sessions.commands', { sessionId })
+
+  /*
+   * Opening the menu for the first time starts the subprocess, in the background, and refreshes the
+   * list when it answers. Two steps rather than one await: the disk list is on screen immediately,
+   * and the built-ins fill in a second later instead of the menu hanging empty while Claude Code
+   * boots.
+   */
+  const warmed = useRef(false)
+  useEffect(() => {
+    if (token?.kind !== 'slash' || warmed.current) return
+    warmed.current = true
+    void invoke('sessions.commands', { sessionId, warm: true })
+      .then((full) => client.setQueryData(['sessions.commands', { sessionId }], full))
+      .catch(() => {
+        // No subprocess, no built-ins: the disk list is still a usable menu.
+      })
+  }, [token?.kind, sessionId, client])
 
   // The menu's state has to be readable from a ProseMirror keymap, which is built once and does not
   // see React state. A ref is the bridge.
@@ -152,7 +169,12 @@ export function Composer({
     }
     const needle = token.query.toLowerCase()
     return (commands.data ?? [])
-      .filter((command) => command.name.toLowerCase().includes(needle))
+      .filter(
+        (command) =>
+          command.name.toLowerCase().includes(needle) ||
+          // `/cost` and `/stats` both run `/usage`: typing an alias has to find the row it runs.
+          (command.aliases ?? []).some((alias) => alias.toLowerCase().includes(needle)),
+      )
       .map((command) => ({
         kind: 'slash' as const,
         value: command.name,

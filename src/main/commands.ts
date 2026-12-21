@@ -54,7 +54,7 @@ import {
 import { listExtras, setExtras } from './context/extras'
 import { answerApproval, getRunner } from './agent/session-runner'
 import { listRoles } from './agent/roles'
-import { slashCommands } from './agent/slash-commands'
+import { sessionCommands } from './agent/slash-commands'
 import { suggestFiles } from './file-suggest'
 import {
   closeSession,
@@ -276,7 +276,7 @@ const handlers: Handlers = {
   'sessions.pending': () => pendingApprovals(),
   'sessions.roles': ({ projectId }) => listRoles(requireProject(projectId).root),
   'sessions.files': ({ sessionId, query }) => suggestFiles(requireSession(sessionId).cwd, query),
-  'sessions.commands': ({ projectId }) => slashCommands(requireProject(projectId).root),
+  'sessions.commands': ({ sessionId, warm }) => sessionCommands(sessionId, { warm }),
 
   'context.list': ({ projectId, scope }) => listDocs(projectId, scope),
   'context.get': ({ projectId, docId }) => getDoc(projectId, docId),

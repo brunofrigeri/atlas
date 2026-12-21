@@ -653,12 +653,23 @@ export interface Session {
   endedAt: string | null
 }
 
-/** One entry in the composer's `/` menu: a skill or a custom command the project has on disk. */
+/**
+ * One entry in the composer's `/` menu.
+ *
+ * Mirrors the SDK's own `SlashCommand`, because the list comes from the running subprocess —
+ * Claude Code's built-ins included — whenever there is one. Before a session starts, atlas falls
+ * back to scanning `.claude/` and fills in what it can.
+ */
 export interface SlashCommand {
   name: string
   description: string
-  source: 'project' | 'user' | 'plugin'
+  /** `builtin` is Claude Code's own; the rest is where atlas found it on disk. */
+  source: 'builtin' | 'project' | 'user' | 'plugin' | 'unknown'
   kind: 'skill' | 'command'
+  /** e.g. `<file>` — shown after the name, as the CLI shows it. */
+  argumentHint?: string
+  /** Other names that run the same thing (`/cost` and `/stats` both run `/usage`). */
+  aliases?: string[]
 }
 
 export interface SessionUsage extends UsageTotals {

@@ -3,17 +3,56 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { SlashCommand } from '@shared/types'
 import { listSkills } from './skills'
+import { requireProject } from '../store/projects'
+import { requireSession } from '../store/sessions'
+import { getRunner, startRunner } from './session-runner'
 
 /**
- * What `/` offers in the composer: the same two things `claude` resolves in this checkout — the
- * skills on disk and the custom commands in `.claude/commands`.
+ * What `/` offers in the composer.
  *
- * Built-ins (`/clear`, `/compact`, `/config`) are deliberately absent. They are the CLI's own, and
- * sending one as a prompt through the SDK does nothing: offering a command that silently no-ops is
- * worse than not offering it.
+ * The list belongs to Claude Code, not to atlas: a running session is asked for it directly
+ * (`Query.supportedCommands()`), which is the only way to get the built-ins — `/status`, `/usage`,
+ * `/context`, `/compact` and the rest — along with skills, plugin and MCP commands, resolved for
+ * that working directory. An earlier version of this file deliberately left the built-ins out on
+ * the grounds that they are the CLI's own; they are, and the CLI is exactly what is running.
  *
- * Project shadows user, exactly as Claude Code resolves them.
+ * The disk scan below is the fallback for a session that has not started yet, where no subprocess
+ * exists to ask. It finds the half that is on disk: skills and `.claude/commands`, project
+ * shadowing user, as Claude Code resolves them.
  */
+
+export async function sessionCommands(
+  sessionId: string,
+  options: { warm?: boolean } = {},
+): Promise<SlashCommand[]> {
+  const session = requireSession(sessionId)
+  /*
+   * `warm` starts the subprocess if it is not already running, so the menu can show the built-ins
+   * before the first message. Starting Claude Code spends no tokens — nothing is billed until a
+   * prompt is sent — so this does not break the rule the composer states ("the subprocess starts
+   * with your first message"): what that protects is your money, and opening a menu is a deliberate
+   * act that costs none of it.
+   */
+  const runner = getRunner(sessionId) ?? (options.warm ? await startRunner(sessionId) : null)
+  const live = await runner?.supportedCommands()
+  if (live) {
+    return live
+      .map((command) => ({
+        name: command.name,
+        description: command.description,
+        source: command.builtin ? ('builtin' as const) : ('unknown' as const),
+        // The SDK does not say whether a non-builtin came from a skill or a command file, and
+        // guessing would put a wrong label on a real row.
+        kind: 'command' as const,
+        ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+        ...(command.aliases?.length ? { aliases: command.aliases } : {}),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  const project = requireProject(session.projectId)
+  return slashCommands(project.root)
+}
 
 export function slashCommands(projectRoot: string): SlashCommand[] {
   const byName = new Map<string, SlashCommand>()
