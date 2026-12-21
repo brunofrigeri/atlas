@@ -191,14 +191,30 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
   const seeded = useRef('')
   const restore = useRef<((prompt: string) => void) | null>(null)
 
-  // Seed once per session id. A later refetch must not replace entries that arrived by event in
-  // the meantime, which is exactly what re-seeding on every `detail` change would do.
+  /*
+   * Seed from the fetched transcript when it is *ahead of* what the store holds.
+   *
+   * "Seed once per session id" was wrong, and wrong in a way that showed an empty conversation over
+   * a full one: if the first fetch landed while the session had no rows — a cached answer from an
+   * earlier visit, a session whose rows arrived from anywhere but this window's event stream — the
+   * screen pinned itself to that empty answer and a later refetch could not correct it.
+   *
+   * Comparing the tail `seq` keeps what that guard was actually protecting: a refetch that is
+   * *behind* the live stream still cannot wipe entries that arrived by event in the meantime.
+   */
+  const fetchedTail = detail.data?.transcript.at(-1)?.seq ?? 0
+  const storeTail = stream.entries.at(-1)?.seq ?? 0
   useEffect(() => {
-    if (detail.data && seeded.current !== sessionId) {
-      seeded.current = sessionId
-      seed(sessionId, detail.data.transcript, detail.data.pending)
-    }
-  }, [detail.data, sessionId, seed])
+    if (!detail.data) return
+    // Never seed *behind* the store. Entries can already be there on first mount — they arrive by
+    // event from the moment main writes them, whether or not this screen was open — and a fetch
+    // that resolves to a staler answer must not replace them.
+    const ahead = fetchedTail > storeTail
+    const firstLook = seeded.current !== sessionId && storeTail === 0
+    if (!ahead && !firstLook) return
+    seeded.current = sessionId
+    seed(sessionId, detail.data.transcript, detail.data.pending)
+  }, [detail.data, sessionId, seed, fetchedTail, storeTail])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })

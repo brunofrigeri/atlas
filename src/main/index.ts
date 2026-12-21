@@ -57,6 +57,13 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
+      /*
+       * A smoke run's window is shown *inactive* so it never steals the screen, and Chromium
+       * throttles an inactive window's timers hard — a 120ms wait there can take a second. That
+       * turned every wait in the shot loop into a stall, so these runs opt out of throttling.
+       * Normal runs keep it: an idle atlas should not hold the CPU awake.
+       */
+      backgroundThrottling: !headlessish,
     },
   })
 
@@ -341,13 +348,39 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
     // other way to get one, and the UI smoke must never spend money.
     if (typeof result.sessionId === 'string') {
       const sessionId = result.sessionId as string
-      appendTranscript(sessionId, { kind: 'user', text: 'What does the feed client actually page?' })
-      appendTranscript(sessionId, {
+      /*
+       * Write *and announce* each row, exactly as `SessionRunner` does. Writing to the database
+       * alone looked equivalent and is not: the screen learns about new entries from the event, and
+       * a transcript seeded silently stayed invisible behind a cached query — which made the
+       * screenshots look like a rendering bug that did not exist.
+       */
+      const seedEntry = (draft: Parameters<typeof appendTranscript>[1]) => {
+        const entry = appendTranscript(sessionId, draft)
+        bus.emit({ type: 'session.entry', sessionId, entry })
+      }
+      seedEntry( { kind: 'user', text: 'What does the feed client actually page?' })
+      // A whole turn, not one line: the transcript's shape is the thing being looked at, and the
+      // shapes only differ from each other when a thought, a tool row and an answer are all there.
+      seedEntry({
+        kind: 'thinking',
+        text: 'The manifest is the cheap half. Check whether the adapter joins venues per page or once.',
+      })
+      seedEntry({
+        kind: 'tool',
+        toolUseId: 'smoke-read-1',
+        name: 'Read',
+        summary: 'src/features/slices/events/feed-client.ts',
+        input: { file_path: 'src/features/slices/events/feed-client.ts' },
+        state: 'ok',
+        result: 'export async function fetchFeed(...)',
+      })
+      seedEntry({
         kind: 'assistant',
         text:
           'It pages the manifest first — id and `updated_at` for every visible record — then fetches ' +
           'only the bodies whose `updated_at` moved. I stopped before the adapter.',
       })
+      seedEntry({ kind: 'user', text: 'Keep going, and check the venue join.' })
       updateSession(sessionId, { state: 'interrupted' })
       writeLastSeen(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
     }
@@ -448,13 +481,32 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         const at = await window.webContents.executeJavaScript(
           `(async () => {
              window.__atlasNavigate(${JSON.stringify(hash.replace(/^#/, ''))});
-             await new Promise((r) => setTimeout(r, 700));
+             /*
+              * Wait for the screen to have *something*, not for a fixed delay. An inactive window
+              * has its timers throttled, so 700ms of wall clock can be a fraction of that in
+              * renderer work: the chat shot came out empty while the data was still in flight, and
+              * an empty conversation in a screenshot looks exactly like a broken one.
+              */
+             for (let i = 0; i < 20; i++) {
+               await new Promise((r) => setTimeout(r, 100));
+               const body = document.querySelector('.body')?.innerText ?? '';
+               // Deliberately not counting the empty-state placeholder: it is what a transcript
+               // shows while its rows are still in flight, so treating it as settled stops the
+               // wait at exactly the wrong moment. A truly empty session waits out the loop.
+               const settled = document.querySelector('.transcript')
+                 ? document.querySelectorAll('.transcript .msg').length > 0
+                 : body.trim().length > 0;
+               if (settled && i >= 3) break;
+             }
              // Deliberately no requestAnimationFrame here: a window that is not frontmost has its
              // animation frames throttled to a stop, and waiting for one hangs the run forever.
              return {
                hash: location.hash,
                text: document.querySelector('.body')?.innerText?.slice(0, 220),
                inspector: document.querySelector('.ctx-inspector summary')?.innerText ?? null,
+               // The transcript is the thing most often wrong in a screenshot, and a shot of an
+               // empty conversation looks identical whether the rows never arrived or never rendered.
+               rows: document.querySelectorAll('.transcript .msg, .transcript .tool, .transcript .thought').length,
              };
            })()`,
         )
@@ -566,6 +618,18 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
            await new Promise((r) => setTimeout(r, 700));
          })()`,
       )
+      // Is the transcript missing because main has no rows, or because the screen did not draw
+      // them? Ask main directly from the renderer: the answer decides which half to look at.
+      const transcriptProbe = await window.webContents.executeJavaScript(
+        `(async () => {
+           const id = new URLSearchParams(location.hash.split('?')[1] ?? '').get('session');
+           if (!id) return { id: null };
+           const detail = await window.atlas.invoke('sessions.get', { id });
+           return { id, entries: detail.transcript.length, rows: document.querySelectorAll('.transcript .msg').length };
+         })()`,
+      )
+      console.log('probe transcript', JSON.stringify(transcriptProbe))
+
       const completions = await type('/')
       console.log('shot completions', JSON.stringify(completions))
       previous = await shoot(window, join(dir, 'completions.png'), previous)

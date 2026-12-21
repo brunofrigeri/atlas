@@ -17,6 +17,11 @@
   --shadow: 0 8px 24px rgba(27, 27, 26, 0.1), 0 1px 2px rgba(27, 27, 26, 0.06);
   --veil: rgba(27, 27, 26, 0.28);
 
+  /* The user bubble, mixed from ink into paper the way orca derives `--chat-user-surface`: a tint
+     of the text colour, not a colour of its own, so it holds in either theme. */
+  --bubble: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  --bubble-hair: color-mix(in srgb, var(--ink) 7%, transparent);
+
   /* Orca's own stacks (src/renderer/src/assets/main.css), so a session here reads like a session
      there. Neither repo ships Geist to the desktop renderer: without it this falls back to the
      system face, which is what orca does on this machine too. */
@@ -40,6 +45,8 @@
   --purple: #8878c3;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
   --veil: rgba(0, 0, 0, 0.5);
+  --bubble: color-mix(in srgb, var(--ink) 8%, var(--paper));
+  --bubble-hair: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
 * {
@@ -908,15 +915,32 @@ details.grp .inner {
   gap: 16px;
 }
 
-.msg .who {
-  color: var(--muted);
-  font-size: 12px;
-  margin-bottom: 3px;
+/*
+ * Two shapes, following orca's chat: the person's message is a bubble on the right, the model's
+ * answer is unbubbled body text at full width. Only one side gets a bubble, so neither needs a
+ * name above it, and what *you* said stays findable when scrolling back through a long turn.
+ */
+.msg {
+  display: flex;
+  flex-direction: column;
+}
+
+.msg.user {
+  align-items: flex-end;
 }
 
 .msg .text {
   white-space: pre-wrap;
   word-break: break-word;
+  min-width: 0;
+}
+
+.msg .bubble {
+  max-width: 80%;
+  border: 1px solid var(--bubble-hair);
+  background: var(--bubble);
+  border-radius: 12px;
+  padding: 7px 13px;
 }
 
 /*
@@ -935,11 +959,6 @@ details.grp .inner {
    would add a blank line after every paragraph here. */
 .msg .text .md {
   white-space: normal;
-}
-
-.msg.user .text {
-  border-left: 2px solid var(--hair);
-  padding-left: 12px;
 }
 
 /* The cursor is the only moving thing in a transcript, and only while text is arriving. */
