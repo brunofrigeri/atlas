@@ -916,17 +916,14 @@ details.grp .inner {
 }
 
 /*
- * Two shapes, following orca's chat: the person's message is a bubble on the right, the model's
- * answer is unbubbled body text at full width. Only one side gets a bubble, so neither needs a
- * name above it, and what *you* said stays findable when scrolling back through a long turn.
+ * The conversation is a terminal, because the thing it is a window onto is one: `claude` in a
+ * shell. Everything in it is monospaced and the person's own line carries the prompt sigil instead
+ * of a bubble — that is what a session looks like, and a chat-app bubble in the middle of tool
+ * output reads as a different application.
  */
 .msg {
   display: flex;
-  flex-direction: column;
-}
-
-.msg.user {
-  align-items: flex-end;
+  min-width: 0;
 }
 
 .msg .text {
@@ -935,24 +932,22 @@ details.grp .inner {
   min-width: 0;
 }
 
-.msg .bubble {
-  max-width: 80%;
-  border: 1px solid var(--bubble-hair);
-  background: var(--bubble);
-  border-radius: 12px;
-  padding: 7px 13px;
+.msg.user {
+  gap: 9px;
+  color: var(--ink);
 }
 
-/*
- * The conversation is prose, not terminal output — this follows orca, whose chat body is sans at
- * 13/20 with monospace kept for code, paths and tool rows. Monospacing the whole transcript was
- * tried here first and read as a log file: the model writes sentences, and sentences in a fixed
- * pitch are harder to read, not more faithful.
- */
+.msg.user::before {
+  content: '❯';
+  color: var(--accent);
+  flex: none;
+}
+
 .transcript,
 .composer .prompt-input {
-  font-size: 13px;
-  line-height: calc(20 / 13);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: calc(20 / 12.5);
 }
 
 /* Rendered markdown brings its own block spacing, so the pre-wrap that the user's plain text needs
@@ -1124,16 +1119,30 @@ details.grp .inner {
 }
 
 .composer .prompt {
+  position: relative;
   width: 100%;
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: 6px;
+}
+
+/* `❯`, drawn by the frame rather than typed into the document, so it can never be sent. */
+.composer .prompt::before {
+  content: '❯';
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: calc(20 / 12.5);
+  pointer-events: none;
 }
 
 /* The editable itself scrolls, so a long prompt grows to a point and then stays put. */
 .composer .prompt-input {
-  padding: 8px 10px;
+  padding: 8px 10px 8px 28px;
   min-height: 42px;
   max-height: 40vh;
   overflow-y: auto;
@@ -1161,23 +1170,26 @@ details.grp .inner {
 }
 
 /*
- * A pill is one thing, not a run of characters: it reads as a chip and the caret steps over it.
- * `white-space: nowrap` matters — a path broken across two lines stops looking like one object.
+ * A pill is one object the caret steps over, but it is drawn the way the CLI draws these: coloured
+ * text, not a chip. The border and fill made the prompt look like a form with tags in it, which is
+ * the opposite of what a terminal prompt looks like. `white-space: nowrap` stays — a path broken
+ * across two lines stops reading as one thing.
  */
 .pill {
   display: inline-flex;
   align-items: baseline;
   gap: 1px;
   white-space: nowrap;
-  border: 1px solid var(--hair);
-  border-radius: 5px;
-  padding: 0 5px;
-  margin: 0 1px;
+  border-radius: 3px;
+  padding: 0 1px;
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  background: var(--sunk);
+  font-size: 12.5px;
+  line-height: calc(20 / 12.5);
   cursor: default;
+}
+
+.pill.file {
+  color: var(--info);
 }
 
 .pill-sigil {
@@ -1185,14 +1197,13 @@ details.grp .inner {
 }
 
 .pill.command {
-  border-color: var(--accent);
   color: var(--accent);
 }
 
 /* ProseMirror's own class for a selected atom — without this, selecting a pill shows nothing. */
 .pill.ProseMirror-selectednode {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  background: var(--sunk);
+  outline: 1px solid var(--accent);
 }
 
 .composer-side {
@@ -1813,7 +1824,7 @@ details.grp .inner {
   bottom: calc(100% + 6px);
   left: 0;
   right: 0;
-  max-height: 260px;
+  max-height: 60vh;
   overflow-y: auto;
   z-index: 20;
   background: var(--paper);
@@ -1823,29 +1834,55 @@ details.grp .inner {
   padding: 4px;
 }
 
+/*
+ * A row is three columns: the selection caret, the command, and its description in a column of its
+ * own. The descriptions line up because that is what makes a long list scannable — ragged
+ * descriptions turn twenty commands into twenty separate things to read.
+ */
 .completion {
-  display: flex;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 22ch) minmax(0, 1fr);
   gap: 8px;
+  align-items: baseline;
   width: 100%;
   text-align: left;
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
   min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
 }
 
 .completion.on {
   background: var(--sunk);
 }
 
-.completion > .nm {
+.completion.on .completion-name,
+.completion.on .completion-hint {
+  color: var(--accent);
+}
+
+.completion-mark {
+  color: var(--accent);
+}
+
+.completion-name {
   white-space: nowrap;
+  color: var(--ink);
 }
 
 /* The description is the part that gives way: the name is what you are choosing. */
-.completion > .muted {
+.completion-hint {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--muted);
+}
+
+/* What the list is not showing. The rows below are reached by arrowing into them. */
+.completion-more {
+  padding: 3px 6px 1px 28px;
+  color: var(--muted);
+  font-family: var(--font-mono);
   font-size: 12px;
 }

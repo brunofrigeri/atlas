@@ -658,6 +658,23 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       )
       console.log('shot pills', JSON.stringify(pills))
       previous = await shoot(window, join(dir, 'pills.png'), previous)
+
+      // The same screen in dark. The conversation is the one place where the dark theme is the
+      // *expected* one — it is a terminal — so a light-only screenshot proves half of it.
+      const dark = await window.webContents.executeJavaScript(
+        `(async () => {
+           const toggle = [...document.querySelectorAll('button')].find((b) => /dark|light/i.test(b.textContent ?? ''));
+           toggle?.click();
+           await new Promise((r) => setTimeout(r, 500));
+           const area = document.querySelector('.composer .prompt-input');
+           area?.focus();
+           document.execCommand('insertText', false, '/');
+           await new Promise((r) => setTimeout(r, 800));
+           return { theme: document.documentElement.dataset.theme ?? null, rows: document.querySelectorAll('.completion').length };
+         })()`,
+      )
+      console.log('shot dark', JSON.stringify(dark))
+      previous = await shoot(window, join(dir, 'dark.png'), previous)
     }
     app.exit(0)
   } catch (error) {

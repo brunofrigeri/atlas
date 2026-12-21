@@ -74,19 +74,17 @@ export function Transcript({
 function Entry({ entry }: { entry: TranscriptEntry }): JSX.Element | null {
   switch (entry.kind) {
     case 'user':
-      // The person's own message is a bubble, aligned right (orca's NativeChatUserBubble). What
-      // *they* said is the landmark you scroll looking for, and a bubble is findable at a glance in
-      // a way a label above a paragraph is not.
+      // The person's own message is a prompt line — the `❯` comes from the row itself (see
+      // `.msg.user::before`), so what you typed looks the way it looked when you typed it.
       return (
         <div className="msg user">
-          <div className="bubble text">{entry.text}</div>
+          <div className="text">{entry.text}</div>
         </div>
       )
 
     case 'assistant':
-      // The model's answer is not in a bubble and carries no name: it is the body text of the
-      // screen, full width, and in a two-party conversation the unbubbled side is Claude. Orca
-      // does the same — only the human gets a bubble.
+      // The answer carries no name and no marker: in a terminal the unprefixed text is the
+      // program's own output, and that is exactly what this is.
       return (
         <div className="msg assistant">
           {/* Sanitised, raw HTML off (SPEC §2). The user's own text stays plain: it is what they

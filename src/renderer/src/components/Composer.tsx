@@ -30,7 +30,12 @@ import { FileReference, SlashCommand } from './prompt/prompt-nodes'
  * bold text and serialise back as `important`, silently dropping the emphasis from the prompt.
  */
 
-const MAX_ROWS = 10
+/**
+ * How many rows the menu draws at once. Claude Code shows about two dozen and counts the rest as
+ * `↓ N more`; the whole list stays reachable by arrowing down. Cutting the *list* short instead,
+ * which this did before, hides commands the project owns.
+ */
+const VISIBLE_ROWS = 24
 
 export function Composer({
   sessionId,
@@ -148,7 +153,6 @@ export function Composer({
     const needle = token.query.toLowerCase()
     return (commands.data ?? [])
       .filter((command) => command.name.toLowerCase().includes(needle))
-      .slice(0, MAX_ROWS)
       .map((command) => ({
         kind: 'slash' as const,
         value: command.name,
@@ -260,7 +264,7 @@ export function Composer({
       <div className="composer-box">
         {open && token && editor && (
           <div className="completions" role="listbox">
-          {options.map((option, index) => (
+          {windowOf(options, cursor).map(({ option, index }) => (
             <button
               key={option.value}
               role="option"
@@ -278,11 +282,15 @@ export function Composer({
                 if (event.movementX !== 0 || event.movementY !== 0) setCursor(index)
               }}
             >
-              <span className="mono nm">{option.label}</span>
-              {option.tag && <span className="tag">{option.tag}</span>}
-              {option.hint && <span className="muted">{option.hint}</span>}
+              {/* The caret marks the row the keys act on, exactly as the CLI's menu does. */}
+              <span className="completion-mark">{index === cursor ? '❯' : ''}</span>
+              <span className="completion-name">{option.label}</span>
+              <span className="completion-hint">{option.hint}</span>
             </button>
           ))}
+          {options.length > VISIBLE_ROWS && (
+            <div className="completion-more">↓ {options.length - VISIBLE_ROWS} more</div>
+          )}
         </div>
       )}
         <EditorContent editor={editor} className="prompt" />
@@ -303,6 +311,19 @@ export function Composer({
       </div>
     </footer>
   )
+}
+
+/**
+ * The slice of the list to draw, keeping the highlighted row inside it.
+ *
+ * The menu scrolls with the selection instead of clipping the list: a command you own must not
+ * become unreachable because twenty others sort above it.
+ */
+function windowOf(options: Option[], cursor: number): { option: Option; index: number }[] {
+  const start = Math.max(0, Math.min(cursor - VISIBLE_ROWS + 1, options.length - VISIBLE_ROWS))
+  return options
+    .slice(start, start + VISIBLE_ROWS)
+    .map((option, offset) => ({ option, index: start + offset }))
 }
 
 interface Option {
