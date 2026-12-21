@@ -316,6 +316,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
              'sub-project': '#/p/' + project.id + '/s/' + sub.id,
              chat: '#/p/' + project.id + '/sessions?session=' + session.id,
              doc: '#/p/' + project.id + '/doc/' + encodeURIComponent('contexts/project.md'),
+             sessions: '#/sessions',
              prs: '#/prs',
              skills: '#/skills',
              diagnostics: '#/health',

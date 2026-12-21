@@ -12,6 +12,7 @@ import { Diagnostics } from './screens/Diagnostics'
 import { Prs } from './screens/Prs'
 import { Skills } from './screens/Skills'
 import { Project } from './screens/Project'
+import { Sessions } from './screens/Sessions'
 import { Projects } from './screens/Projects'
 import { SubProject } from './screens/SubProject'
 import { Today } from './screens/Today'
@@ -22,6 +23,7 @@ const THEME_KEY = 'ui.theme'
 const NAV = [
   { to: '/', label: 'Today' },
   { to: '/projects', label: 'Projects' },
+  { to: '/sessions', label: 'Chat' },
   { to: '/prs', label: 'Pull requests' },
   { to: '/skills', label: 'Agents & skills' },
 ]
@@ -168,6 +170,7 @@ const router = createHashRouter([
       // screen, fewer path segments — the chat does not care how you reached it.
       { path: 'p/:projectId/t/:ticketId', element: <Chat /> },
       { path: 'p/:projectId/sessions', element: <Chat /> },
+      { path: 'sessions', element: <Sessions /> },
       { path: 'prs', element: <Prs /> },
       { path: 'skills', element: <Skills /> },
       { path: 'p/:projectId/doc/:docId', element: <Doc /> },

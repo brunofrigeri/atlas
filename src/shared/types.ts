@@ -675,6 +675,20 @@ export interface SlashCommand {
   aliases?: string[]
 }
 
+/**
+ * A session with the names of the things it belongs to — what the Chat tab lists.
+ *
+ * The names are carried rather than looked up per row: the list is flat and global, and a renderer
+ * that resolved each project and ticket itself would fill in piecewise.
+ */
+export interface SessionPlace extends SessionSummary {
+  projectName: string
+  subProjectId: string | null
+  subProjectTitle: string | null
+  ticketKey: string | null
+  ticketTitle: string | null
+}
+
 export interface SessionUsage extends UsageTotals {
   numTurns: number
   /**

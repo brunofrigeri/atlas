@@ -1,6 +1,7 @@
 import type {
   PermissionMode,
   Session,
+  SessionPlace,
   SessionState,
   SessionSummary,
   SessionTargetKind,
@@ -209,6 +210,47 @@ export function addTurnUsage(
 
 export function summarise(session: Session, pendingApprovals: number): SessionSummary {
   return { ...session, usage: getSessionUsage(session.id), pendingApprovals }
+}
+
+/**
+ * Every session atlas knows about, newest activity first, with the names of the things it belongs
+ * to joined in.
+ *
+ * One query with the joins rather than a list per project: the Chat tab is a flat list of what is
+ * going on, and walking the tree from the renderer would mean a round trip per project and a
+ * screen that fills in piecewise.
+ */
+export function listAllSessions(): SessionPlace[] {
+  const rows = openDb()
+    .prepare(
+      `SELECT s.*,
+              p.name  AS project_name,
+              t.sub_project_id AS sub_project_id,
+              sp.title AS sub_project_title,
+              t.key   AS ticket_key,
+              t.title AS ticket_title
+         FROM sessions s
+         JOIN projects p ON p.id = s.project_id
+         LEFT JOIN tickets t ON t.id = s.ticket_id
+         LEFT JOIN sub_projects sp ON sp.id = t.sub_project_id
+        ORDER BY s.last_activity_at DESC`,
+    )
+    .all() as (SessionRow & {
+    project_name: string
+    sub_project_id: string | null
+    sub_project_title: string | null
+    ticket_key: string | null
+    ticket_title: string | null
+  })[]
+
+  return rows.map((row) => ({
+    ...summarise(toSession(row), 0),
+    projectName: row.project_name,
+    subProjectId: row.sub_project_id,
+    subProjectTitle: row.sub_project_title,
+    ticketKey: row.ticket_key,
+    ticketTitle: row.ticket_title,
+  }))
 }
 
 export function listSessionsForTicket(ticketId: string): Session[] {

@@ -64,6 +64,7 @@ Routes and the mockup section they correspond to:
 | `/p/:projectId` | Project | Usage strip (one line), open-PR review queue, project sessions, sub-projects grouped by status, one-off tickets |
 | `/p/:projectId/s/:subId` | Sub-project | Summary panel leads; full expandable CONTEXT.md; sub-tickets grouped by status; plans & documents |
 | `/p/:projectId/s/:subId/t/:ticketId` | Sub-ticket chat | Session sidebar + conversation + collapsible inspector |
+| `/sessions` | **Chat** | Every session, newest first, grouped by project → sub-project → sub-ticket. A row opens that session on its own chat screen. Sessions are renamable here and in the sidebar: a session starts untitled. |
 | `/prs` | Pull requests | Grouped by state, collapsible. No throughput table. |
 | `/skills` | Agents & skills | Scope list + detail + usage + edit |
 | `/doc/:docId` | Document reader | Rendered plans and context docs |

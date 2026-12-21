@@ -5,6 +5,7 @@ import type { PermissionMode, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { Composer } from '../components/Composer'
+import { SessionTitle } from '../components/SessionTitle'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usd } from '../format'
@@ -138,14 +139,17 @@ function SessionList({
 
       <div className="session-rows">
         {sessions.map((session) => (
-          <button
+          <div
             key={session.id}
             className={session.id === selected ? 'session-row on' : 'session-row'}
             onClick={() => onSelect(session.id)}
+            onKeyDown={(e) => e.key === 'Enter' && onSelect(session.id)}
+            role="button"
+            tabIndex={0}
           >
             <span className={stateDot(session)} />
             <span className="nm">
-              {session.title ?? 'Session'}
+              <SessionTitle sessionId={session.id} title={session.title} />
               {session.ticketId === null && <span className="tag"> No ticket</span>}
             </span>
             {/* One meta line, not three: in a 260px sidebar the when and the cost belong together,
@@ -154,7 +158,7 @@ function SessionList({
               {ago(session.lastActivityAt)} · {tokens(billedTokens(session.usage))} ·{' '}
               {usd(session.usage.totalCostUsd)}
             </span>
-          </button>
+          </div>
         ))}
         {sessions.length === 0 && <div className="muted">none yet</div>}
       </div>

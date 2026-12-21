@@ -36,6 +36,7 @@ import type {
   RebaseResult,
   RemovalResult,
   SessionDetail,
+  SessionPlace,
   SessionSummary,
   SessionUsage,
   SlashCommand,
@@ -196,6 +197,10 @@ export interface Commands {
     },
     SessionSummary,
   ]
+  /** Every session, newest first, with the project / sub-project / sub-ticket it belongs to. */
+  'sessions.all': [void, SessionPlace[]]
+  /** Give a session a name, or clear it back to untitled with an empty string. */
+  'sessions.rename': [{ id: string; title: string }, SessionSummary]
   'sessions.get': [{ id: string }, SessionDetail]
   /** Starts the subprocess if it is not already running, then queues the prompt. */
   'sessions.send': [{ id: string; text: string }, void]

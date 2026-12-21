@@ -825,6 +825,7 @@ details.grp .inner {
  */
 .session-row {
   display: block;
+  cursor: pointer;
   padding: 8px 9px 9px 20px;
   position: relative;
   border-radius: 6px;
@@ -1888,4 +1889,57 @@ details.grp .inner {
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 12px;
+}
+
+/* ---- Chat: every session, grouped by where it lives ---- */
+
+.r-session {
+  grid-template-columns: minmax(0, 1fr) 118px 96px 86px;
+  cursor: pointer;
+}
+
+.session-group {
+  margin-top: 18px;
+}
+
+/* The group's heading is quieter than a row: it names a place, it is not a thing you can open. */
+.group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+  font-size: 12.5px;
+}
+
+/*
+ * Rename: the pencil only appears on hover, so a list of named sessions reads as names rather than
+ * as a column of controls — but it stays visible while the row is the selected one, because that is
+ * the session you are most likely to be naming.
+ */
+.pencil {
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.row:hover .pencil,
+.session-row:hover .pencil,
+.session-row.on .pencil {
+  opacity: 1;
+}
+
+.pencil:hover {
+  color: var(--ink);
+}
+
+.title-edit {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--sunk);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 4px;
 }

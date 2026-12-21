@@ -18,7 +18,9 @@ process.env.ATLAS_HOME = home
 
 const store = await import('../src/main/store/sessions')
 const { addProject } = await import('../src/main/project-service')
-const { createSession, listSessions } = await import('../src/main/session-service')
+const { createSession, listSessions, renameSession } = await import(
+  '../src/main/session-service'
+)
 const { closeDb } = await import('../src/main/db')
 
 let projectId = ''
@@ -152,5 +154,28 @@ describe('boot sweep', () => {
     // An idle session was never a lie, so the sweep leaves it alone.
     expect(store.requireSession(idle.id).state).toBe('idle')
     expect(store.listLiveSessions()).toHaveLength(0)
+  })
+})
+
+describe('naming and finding sessions', () => {
+  it('renames a session, and an empty name puts it back to untitled', () => {
+    const session = createSession({ projectId })
+    expect(renameSession(session.id, '  nightly build  ').title).toBe('nightly build')
+    // Not the empty string: the UI draws "Untitled session" from null, and a blank title would
+    // render as a nameless row you cannot tell from a named one.
+    expect(renameSession(session.id, '   ').title).toBeNull()
+  })
+
+  it('lists every session with the place it belongs to', () => {
+    const session = createSession({ projectId, title: 'placed' })
+    const all = store.listAllSessions()
+    const found = all.find((row) => row.id === session.id)
+    expect(found?.projectName).toBeTruthy()
+    // A project session has no ticket and no sub-project — the Chat screen groups it on its own.
+    expect(found?.ticketKey).toBeNull()
+    expect(found?.subProjectId).toBeNull()
+    // Newest first, so the places you are working in float to the top of the screen.
+    const times = all.map((row) => row.lastActivityAt)
+    expect([...times].sort().reverse()).toEqual(times)
   })
 })

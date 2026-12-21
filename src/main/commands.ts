@@ -59,6 +59,7 @@ import { suggestFiles } from './file-suggest'
 import {
   closeSession,
   createSession,
+  renameSession,
   getSessionDetail,
   interruptSession,
   listSessions,
@@ -67,7 +68,7 @@ import {
   resumeSession,
   sendToSession,
 } from './session-service'
-import { requireSession, updateSession } from './store/sessions'
+import { listAllSessions, requireSession, updateSession } from './store/sessions'
 import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
 import { requireWorktree } from './store/worktrees'
 import {
@@ -256,6 +257,8 @@ const handlers: Handlers = {
   // Sessions
   'sessions.list': ({ projectId, ticketId }) => listSessions(projectId, ticketId ?? null),
   'sessions.create': (input) => createSession(input),
+  'sessions.all': () => listAllSessions(),
+  'sessions.rename': ({ id, title }) => renameSession(id, title),
   'sessions.get': ({ id }) => getSessionDetail(id),
   'sessions.send': ({ id, text }) => sendToSession(id, text),
   'sessions.interrupt': ({ id }) => interruptSession(id),

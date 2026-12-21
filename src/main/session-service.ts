@@ -1,5 +1,6 @@
 import type { SessionDetail, SessionSummary } from '@shared/types'
 import { describeAuth, resolveSessionEnv } from './agent/credentials'
+import { bus } from './bus'
 import { isLocalCommand, runLocalCommand } from './session-status'
 import {
   allPendingApprovals,
@@ -129,6 +130,20 @@ function staticEnv(env: Record<string, string>): Record<string, string> {
 }
 
 /** Starts the subprocess on first send, so creating a session costs nothing until it is used. */
+/**
+ * Name a session, or clear the name with an empty string.
+ *
+ * Trimmed, and an empty result stored as null rather than `''` — "untitled" is the absence of a
+ * name, and two spellings of absent would show up as a blank row in one place and a quoted empty
+ * string in another.
+ */
+export function renameSession(id: string, title: string): SessionSummary {
+  const trimmed = title.trim()
+  const updated = updateSession(id, { title: trimmed || null })
+  bus.emit({ type: 'session.changed', sessionId: id })
+  return summarise(updated, pendingCount(id))
+}
+
 export async function sendToSession(id: string, text: string): Promise<void> {
   const trimmed = text.trim()
   if (!trimmed) return
