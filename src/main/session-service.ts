@@ -66,6 +66,36 @@ export function createSession(input: {
   return summarise(session, 0)
 }
 
+/**
+ * A session that runs somewhere other than the main checkout or a sub-ticket's worktree: the
+ * ephemeral worktree a pull-request review reads in (SPEC §9).
+ *
+ * It is not exposed as an IPC command — the renderer cannot name a directory for a session to run
+ * in. The only caller is the review service, which created the directory in the first place.
+ */
+export function createSessionAt(input: {
+  projectId: string
+  cwd: string
+  title: string
+  model?: string
+  permissionMode?: SessionSummary['permissionMode']
+}): SessionSummary {
+  const project = requireProject(input.projectId)
+  const session = insertSession({
+    projectId: project.id,
+    ticketId: null,
+    targetKind: 'project',
+    cwd: input.cwd,
+    title: input.title,
+    model: input.model ?? null,
+    role: null,
+    // Plan mode by default, for the same reason a project session gets it: there is no branch here
+    // to catch anything the session writes.
+    permissionMode: input.permissionMode ?? 'plan',
+  })
+  return summarise(session, 0)
+}
+
 export function listSessions(projectId: string, ticketId?: string | null): SessionSummary[] {
   const sessions = ticketId ? listSessionsForTicket(ticketId) : listProjectSessions(projectId)
   return sessions.map((session) => summarise(session, pendingCount(session.id)))

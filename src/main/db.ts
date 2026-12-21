@@ -227,6 +227,60 @@ const MIGRATIONS: Array<{ name: string; sql: string }> = [
       );
     `,
   },
+  {
+    name: '005_pull_requests',
+    sql: `
+      -- The PR cache (SPEC §9). Every row is a copy of what GitHub said, so this table is
+      -- disposable: dropping it costs one poll. It exists so the queue draws instantly on open and
+      -- so "PRs by me, last 7 days" can be counted without a network call per screen.
+      --
+      -- The identity flags are resolved at poll time against the authenticated login. Storing them
+      -- rather than the login means the queue never has to ask "who am I" to group a row.
+      CREATE TABLE pull_requests (
+        project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        number          INTEGER NOT NULL,
+        url             TEXT NOT NULL,
+        title           TEXT NOT NULL,
+        state           TEXT NOT NULL,
+        is_draft        INTEGER NOT NULL DEFAULT 0,
+        author          TEXT NOT NULL DEFAULT '',
+        base_ref        TEXT NOT NULL DEFAULT '',
+        head_ref        TEXT NOT NULL DEFAULT '',
+        review_decision TEXT NOT NULL DEFAULT '',
+        requested_me    INTEGER NOT NULL DEFAULT 0,
+        mine            INTEGER NOT NULL DEFAULT 0,
+        reviewed_by_me  INTEGER NOT NULL DEFAULT 0,
+        created_at      TEXT NOT NULL DEFAULT '',
+        updated_at      TEXT NOT NULL DEFAULT '',
+        merged_at       TEXT,
+        fetched_at      TEXT NOT NULL,
+        PRIMARY KEY (project_id, number)
+      );
+
+      CREATE INDEX idx_pull_requests_state ON pull_requests(project_id, state);
+
+      -- One row per review atlas started. Kept after the ephemeral worktree is gone: it is the
+      -- history the chooser's cost estimate is read from, and the record of what was already looked
+      -- at — a review is not free, and offering to run the same one twice should at least say so.
+      CREATE TABLE pr_reviews (
+        id            TEXT PRIMARY KEY,
+        project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        number        INTEGER NOT NULL,
+        mode          TEXT NOT NULL CHECK (mode IN ('skill','interactive')),
+        skill         TEXT,
+        session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        worktree_path TEXT NOT NULL,
+        findings_path TEXT NOT NULL,
+        state         TEXT NOT NULL DEFAULT 'running'
+                        CHECK (state IN ('running','done','failed')),
+        error         TEXT,
+        started_at    TEXT NOT NULL,
+        finished_at   TEXT
+      );
+
+      CREATE INDEX idx_pr_reviews_pr ON pr_reviews(project_id, number);
+    `,
+  },
 ]
 
 function applyMigrations(db: Db): number {

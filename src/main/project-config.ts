@@ -33,6 +33,10 @@ const configSchema = z.object({
   editor: z.string(),
   env: z.record(z.string(), z.string()),
   autoRebaseDependents: z.boolean(),
+  // Defaulted, not required: every config.json written before the review chooser existed is still
+  // a valid file, and a migration that rewrites someone's config to add an empty array is a
+  // migration that can only go wrong.
+  reviewSkills: z.array(z.string()).default([]),
 })
 
 export function configPath(root: string): string {
@@ -72,6 +76,11 @@ export function defaultConfig(
     editor: 'code',
     env: {},
     autoRebaseDependents: false,
+    // Whatever review skill the repo already has, in the order a reviewer would reach for it.
+    // Nothing is invented: a name that is not on disk simply does not appear in the chooser.
+    reviewSkills: ['code-review', 'security-review'].filter((name) =>
+      has(join('.claude', 'skills', name, 'SKILL.md')),
+    ),
   }
 }
 

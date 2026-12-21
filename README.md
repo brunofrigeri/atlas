@@ -41,6 +41,11 @@ done — one clean, one with uncommitted work so the gate holds — and prints w
 with a PNG per screen in `--shots`. **Always point `ATLAS_HOME` somewhere disposable**: it writes
 real rows and creates real worktrees.
 
+It also seeds four pull requests and two skills into the fixture, so the review queue's groups and
+the review chooser can be looked at. A scratch repo has no GitHub remote, so a real poll correctly
+answers `unavailable` — which is worth seeing, but not at the cost of never seeing the queue. The
+seam is `seedPullRequestsForSmoke`, which no command reaches.
+
 A real session, end to end — **this one spends real tokens** (about $0.40 on Opus, nearly all of it
 the first turn's cache write), which is why it is not part of `pnpm test`:
 

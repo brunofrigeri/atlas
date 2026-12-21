@@ -28,7 +28,19 @@ import {
   setProjectConfig,
   setTicketStatus,
 } from './project-service'
-import { deleteProject, requireProject, updateProject } from './store/projects'
+import { countsOf, pollProject, queueOf } from './pr-poller'
+import {
+  readFindings,
+  reviewChoices,
+  reviewsFor,
+  startReview,
+} from './pr-review-service'
+import {
+  deleteProject,
+  listProjectRoots,
+  requireProject,
+  updateProject,
+} from './store/projects'
 import {
   deleteSubProject,
   insertSubProject,
@@ -270,6 +282,17 @@ const handlers: Handlers = {
   'context.allDocs': () => allDocs(),
   'context.accept': ({ id }) => accept(id),
   'context.reject': ({ id }) => reject(id),
+
+  // Pull requests and reviews (SPEC §9)
+  'prs.queue': ({ projectId, includeOther }) =>
+    queueOf(projectId, { includeOther: includeOther ?? false }),
+  'prs.refresh': ({ projectId }) => pollProject(projectId),
+  'prs.counts': ({ projectId }) => countsOf(projectId),
+  'prs.all': () => listProjectRoots().map((project) => queueOf(project.id, { includeOther: true })),
+  'prs.reviewChoices': ({ projectId }) => reviewChoices(projectId),
+  'prs.startReview': (input) => startReview(input),
+  'prs.reviews': ({ projectId, number }) => reviewsFor(projectId, number),
+  'prs.findings': ({ reviewId }) => readFindings(reviewId),
 }
 
 export function registerCommands(): void {

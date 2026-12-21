@@ -159,6 +159,116 @@ export interface AutoRebaseRun {
   finishedAt?: string
 }
 
+/* ------------------------------------------------- pull requests (SPEC §9) */
+
+/**
+ * A pull request as `gh` reported it, cached per project.
+ *
+ * The three `…ByMe` / `mine` flags are resolved in main, against `gh api user`, rather than left as
+ * logins for the renderer to compare: "is this mine" is the question every bucket turns on, and the
+ * answer must not depend on each screen remembering who you are.
+ */
+export interface PullRequestRecord {
+  projectId: string
+  number: number
+  url: string
+  title: string
+  state: 'OPEN' | 'MERGED' | 'CLOSED'
+  isDraft: boolean
+  author: string
+  baseRefName: string
+  headRefName: string
+  /** GitHub's own vocabulary: `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or empty. */
+  reviewDecision: string
+  /** You are on the requested-reviewer list — the one state that is an action on you. */
+  reviewRequestedFromMe: boolean
+  mine: boolean
+  /** You already submitted a review, so a second request is not news. */
+  reviewedByMe: boolean
+  createdAt: string
+  updatedAt: string
+  mergedAt: string | null
+  /** When atlas last heard this from `gh`, so a stale queue can say so. */
+  fetchedAt: string
+}
+
+/**
+ * The five groups of the review queue (SPEC §9), plus `other` for an open PR that is nobody's
+ * action — someone else's work you were not asked about. `other` is listed on `/prs` and left out
+ * of the project's queue, which is meant to be *your* queue.
+ */
+export type PrBucket =
+  | 'review_requested'
+  | 'changes_requested'
+  | 'approved'
+  | 'draft'
+  | 'yours_unreviewed'
+  | 'other'
+
+export interface PrGroup {
+  bucket: PrBucket
+  label: string
+  /** The glyph the SPEC assigns this group. */
+  glyph: string
+  prs: PullRequestRecord[]
+}
+
+/** What the review queue shows. `available: false` means no `gh`, which is not the same as empty. */
+export interface ReviewQueue {
+  projectId: string
+  available: boolean
+  groups: PrGroup[]
+  /** When `gh` last answered. Null when it never has. */
+  fetchedAt: string | null
+  error: string | null
+}
+
+/**
+ * The two numbers in the project strip (SPEC §9). Rolling 7 days, mine only. Null — not zero —
+ * when `gh` cannot answer: `0 opened` is a claim about the week, and an absent CLI makes none.
+ */
+export interface PrCounts {
+  projectId: string
+  windowDays: number
+  opened: number | null
+  merged: number | null
+  available: boolean
+}
+
+/** One option in the review chooser: a skill on disk, or the interactive session. */
+export interface ReviewChoice {
+  name: string
+  description: string
+  source: 'project' | 'user' | 'plugin'
+  /** Listed first and preselected — the project's `reviewSkills[0]`. */
+  isDefault: boolean
+  /**
+   * Mean cost of this skill's previous review runs, in USD. Null when it has never run here: an
+   * estimate invented from nothing is worse than no estimate at all.
+   */
+  estimateUsd: number | null
+  runs: number
+}
+
+/** A review atlas started for a pull request. One row per run, so cost estimates have a history. */
+export interface PrReview {
+  id: string
+  projectId: string
+  number: number
+  /** `skill` runs unattended; `interactive` opens the chat and waits for you. */
+  mode: 'skill' | 'interactive'
+  skill: string | null
+  sessionId: string | null
+  /** The ephemeral worktree the review reads in. Removed when the review finishes. */
+  worktreePath: string
+  /** `.plans/pr-<n>-review.md`, inside that worktree. */
+  findingsPath: string
+  state: 'running' | 'done' | 'failed'
+  error: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+
 export interface Worktree {
   id: string
   ticketId: string
@@ -231,6 +341,11 @@ export interface ProjectConfig {
   /** Merged over `process.env` for this project's sessions only. `${file:…}` / `${env:…}` allowed. */
   env: Record<string, string>
   autoRebaseDependents: boolean
+  /**
+   * The skills the review chooser offers for a pull request, best first — the first is preselected
+   * (SPEC §9). Names only: the skills themselves are read from disk and never owned by atlas.
+   */
+  reviewSkills: string[]
 }
 
 /** A candidate for the copy manifest, from `git ls-files --others --ignored`. */

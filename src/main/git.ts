@@ -129,6 +129,17 @@ export async function addWorktree(
   await git(root).raw(args)
 }
 
+/**
+ * A worktree with no branch of its own, at an exact commit — what a review reads in (SPEC §9).
+ *
+ * Detached on purpose: the review is about one proposed revision, and creating a local branch for
+ * it would leave behind a ref someone later has to wonder about, and could collide with the branch
+ * the author is still pushing to.
+ */
+export async function addDetachedWorktree(root: string, path: string, sha: string): Promise<void> {
+  await git(root).raw(['worktree', 'add', '--detach', path, sha])
+}
+
 /** Never force. The caller decides whether to offer the force path, and asks first (SPEC §7.4). */
 export async function removeWorktree(root: string, path: string, force = false): Promise<void> {
   const args = ['worktree', 'remove', path]

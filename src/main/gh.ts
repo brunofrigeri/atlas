@@ -99,3 +99,100 @@ export async function retargetPr(cwd: string, branch: string, base: string): Pro
 export async function markReady(cwd: string, branch: string): Promise<GhResult<string>> {
   return gh(['pr', 'ready', branch], cwd)
 }
+
+/* ---------------------------------------------- the poller's reads (SPEC §9) */
+
+/** The authenticated login, which every "is this mine" question turns on. */
+export async function currentLogin(cwd: string): Promise<GhResult<string>> {
+  const result = await gh(['api', 'user', '--jq', '.login'], cwd)
+  if (!result.ok) return result
+  const login = (result.value ?? '').trim()
+  return login ? { ok: true, value: login } : { ok: false, error: 'gh did not report a login' }
+}
+
+/** What one PR looks like in `gh pr list --json`, before the identity flags are worked out. */
+export interface RawPullRequest {
+  number: number
+  url: string
+  title: string
+  state: string
+  isDraft: boolean
+  author?: { login?: string } | null
+  baseRefName: string
+  headRefName: string
+  reviewDecision?: string | null
+  reviewRequests?: ({ login?: string; name?: string; slug?: string } | null)[] | null
+  reviews?: ({ author?: { login?: string } | null } | null)[] | null
+  createdAt: string
+  updatedAt: string
+  mergedAt?: string | null
+}
+
+const LIST_FIELDS = [
+  'number',
+  'url',
+  'title',
+  'state',
+  'isDraft',
+  'author',
+  'baseRefName',
+  'headRefName',
+  'reviewDecision',
+  'reviewRequests',
+  'reviews',
+  'createdAt',
+  'updatedAt',
+  'mergedAt',
+].join(',')
+
+/**
+ * Every open PR, plus recently merged ones for the rolling 7-day count.
+ *
+ * Two calls rather than one `--state all`: merged PRs are only wanted as a count over a window, and
+ * asking for all of them in a long-lived repository is a page of history nobody reads. The merged
+ * list is capped and filtered by date afterwards, because `gh` has no "merged since" filter.
+ */
+export async function listPullRequests(
+  cwd: string,
+  options: { mergedLimit?: number } = {},
+): Promise<GhResult<RawPullRequest[]>> {
+  const open = await gh(['pr', 'list', '--state', 'open', '--limit', '100', '--json', LIST_FIELDS], cwd)
+  if (!open.ok) return { ok: false, error: open.error }
+
+  const merged = await gh(
+    [
+      'pr',
+      'list',
+      '--state',
+      'merged',
+      '--limit',
+      String(options.mergedLimit ?? 50),
+      '--json',
+      LIST_FIELDS,
+    ],
+    cwd,
+  )
+
+  try {
+    const rows = JSON.parse(open.value || '[]') as RawPullRequest[]
+    // A failure on the second call is not a failure of the first: the queue is the part that
+    // matters, and losing the merged list costs one of the two numbers in the strip.
+    if (merged.ok) rows.push(...(JSON.parse(merged.value || '[]') as RawPullRequest[]))
+    return { ok: true, value: rows }
+  } catch {
+    return { ok: false, error: 'could not read gh output' }
+  }
+}
+
+/** The head SHA of a PR, so a review reads exactly what was proposed. */
+export async function prHead(cwd: string, number: number): Promise<GhResult<string>> {
+  const result = await gh(['pr', 'view', String(number), '--json', 'headRefOid', '--jq', '.headRefOid'], cwd)
+  if (!result.ok) return result
+  const sha = (result.value ?? '').trim()
+  return sha ? { ok: true, value: sha } : { ok: false, error: `could not resolve the head of #${number}` }
+}
+
+/** The diff, as the review's own reading material. Capped by the caller, not here. */
+export async function prDiff(cwd: string, number: number): Promise<GhResult<string>> {
+  return gh(['pr', 'diff', String(number)], cwd)
+}

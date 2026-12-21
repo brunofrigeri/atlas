@@ -9,11 +9,15 @@ import { startAutoRebaseWatch, stopAutoRebaseWatch } from './auto-rebase'
 import { reindexAllProjects } from './context-service'
 import { stopAllWatchers, watchAllProjects } from './context/watch'
 import { closeDb, DB_PATH, openDb } from './db'
+import type { PullRequestRecord } from '@shared/types'
+import { seedPullRequestsForSmoke, startPrPolling, stopPrPolling } from './pr-poller'
+import { startReviewWatch } from './pr-review-service'
 import { sweepLiveSessions } from './store/sessions'
 
 const isDev = !app.isPackaged
 let heartbeat: NodeJS.Timeout | undefined
 let quitting = false
+let stopReviewWatch: (() => void) | undefined
 const bootAt = Date.now()
 
 function createWindow(): BrowserWindow {
@@ -88,6 +92,10 @@ app.whenReady().then(() => {
   watchAllProjects()
   // Dependents catch up by themselves only where a project asked for it (SPEC §7).
   startAutoRebaseWatch()
+  // The PR poller and the watch that finishes unattended reviews (SPEC §9). The poller skips every
+  // pass while no window is open, so a backgrounded app costs no rate limit.
+  startPrPolling()
+  stopReviewWatch = startReviewWatch()
 
   registerCommands()
   const window = createWindow()
@@ -250,6 +258,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          const removal = await window.atlas.invoke('tickets.markDone', { id: ticket.id });
          await wait(600);
          return {
+           projectId: project.id,
            branch: ticket.branch, removal, heldResult, basePath, dependentBranch: dependent.branch,
            projectsScreen, projectScreen, subScreen,
            heldScreen, chatScreen, projectWithContext, after: text(),
@@ -266,6 +275,7 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
              'sub-project': '#/p/' + project.id + '/s/' + sub.id,
              chat: '#/p/' + project.id + '/sessions?session=' + session.id,
              doc: '#/p/' + project.id + '/doc/' + encodeURIComponent('contexts/project.md'),
+             prs: '#/prs',
              today: '#/',
            },
          };
@@ -285,6 +295,81 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         ['-c', 'user.email=smoke@atlas.local', '-c', 'user.name=atlas smoke', 'commit', '-m', 'base moves on'],
         at,
       )
+    }
+
+    // Pull requests, as if a poll had returned them (M4.5). A scratch repository has no GitHub
+    // remote, so a real poll correctly answers `unavailable` — which is itself worth seeing, but
+    // not at the cost of never seeing the queue's five groups laid out.
+    if (typeof result.projectId === 'string') {
+      // Two skills in the fixture repo, so the chooser has something real to read. atlas never
+      // writes these in normal use — they belong to the repo, which is the whole point of reading
+      // them from disk (SPEC §11).
+      for (const [name, description] of [
+        ['code-review', 'Review the diff for correctness bugs'],
+        ['security-review', 'Security review of the pending changes'],
+      ]) {
+        const dir = join(repo, '.claude', 'skills', name as string)
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(
+          join(dir, 'SKILL.md'),
+          `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`,
+        )
+      }
+
+      const fetchedAt = new Date().toISOString()
+      const pr = (over: Partial<PullRequestRecord> & { number: number }): PullRequestRecord => ({
+        projectId: result.projectId as string,
+        url: `https://github.com/acme/app/pull/${over.number}`,
+        title: 'A pull request',
+        state: 'OPEN',
+        isDraft: false,
+        author: 'someone-else',
+        baseRefName: 'develop',
+        headRefName: 'feature/SCHED-0000-something',
+        reviewDecision: '',
+        reviewRequestedFromMe: false,
+        mine: false,
+        reviewedByMe: false,
+        createdAt: fetchedAt,
+        updatedAt: fetchedAt,
+        mergedAt: null,
+        fetchedAt,
+        ...over,
+      })
+      seedPullRequestsForSmoke(result.projectId as string, [
+        pr({
+          number: 412,
+          title: 'Agenda grid geometry',
+          headRefName: 'feature/SCHED-5205-grid-geometry',
+          reviewRequestedFromMe: true,
+          author: 'arildo',
+        }),
+        pr({
+          number: 410,
+          title: 'Recommendations rail',
+          headRefName: 'feature/SCHED-5207-recommendations-rail',
+          mine: true,
+          author: 'me',
+          reviewDecision: 'CHANGES_REQUESTED',
+        }),
+        pr({
+          number: 409,
+          title: 'Sources merge',
+          headRefName: 'feature/SCHED-5203-sources-merge',
+          mine: true,
+          author: 'me',
+          reviewDecision: 'APPROVED',
+        }),
+        pr({
+          number: 414,
+          title: 'Feed adapter',
+          headRefName: 'feature/SCHED-5209-feed-adapter',
+          baseRefName: 'feature/SCHED-5205-grid-geometry',
+          mine: true,
+          author: 'me',
+          isDraft: true,
+        }),
+      ])
     }
 
     // A PNG per screen, so the layout can be looked at rather than inferred from innerText.
@@ -328,6 +413,29 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         previous = image.toPNG()
         writeFileSync(join(dir, `${name}.png`), previous)
       }
+
+      // The review chooser (M4.5). It is a modal, so it has no hash of its own: the shot is taken
+      // by pressing the first `Review…` on the PR screen, which is also the only way a person
+      // reaches it.
+      const chooser = await window.webContents.executeJavaScript(
+        `(async () => {
+           window.__atlasNavigate('/prs');
+           await new Promise((r) => setTimeout(r, 700));
+           const button = [...document.querySelectorAll('.r-pr button')]
+             .find((b) => b.textContent.startsWith('Review'));
+           if (!button) return { opened: false };
+           button.click();
+           await new Promise((r) => setTimeout(r, 900));
+           return { opened: true, text: document.querySelector('.modal')?.innerText?.slice(0, 400) ?? null };
+         })()`,
+      )
+      console.log('shot review-chooser', JSON.stringify(chooser))
+      let image = await window.webContents.capturePage()
+      for (let tries = 0; tries < 8 && sameFrame(image.toPNG(), previous); tries++) {
+        await new Promise((done) => setTimeout(done, 200))
+        image = await window.webContents.capturePage()
+      }
+      writeFileSync(join(dir, 'review-chooser.png'), image.toPNG())
     }
     app.exit(0)
   } catch (error) {
@@ -603,6 +711,8 @@ app.on('before-quit', (event) => {
   if (heartbeat) clearInterval(heartbeat)
   stopAllWatchers()
   stopAutoRebaseWatch()
+  stopPrPolling()
+  stopReviewWatch?.()
   if (quitting) return
 
   // Each live session is a `claude` subprocess. Quitting without closing them leaves orphans

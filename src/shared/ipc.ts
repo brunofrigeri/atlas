@@ -22,9 +22,13 @@ import type {
   ContextScope,
   PendingApproval,
   PermissionMode,
+  PrCounts,
+  PrReview,
   Project,
   ProjectConfig,
   PrState,
+  ReviewChoice,
+  ReviewQueue,
   ProjectSummary,
   RebaseResult,
   RemovalResult,
@@ -242,6 +246,27 @@ export interface Commands {
   'tickets.openDraftPr': [{ id: string }, PrState]
   /** Points an open PR at the default branch, after its base landed. */
   'tickets.retargetPr': [{ id: string }, PrState]
+
+  /* ------------------------------------------- the review queue (SPEC §9) */
+
+  /** From the cache. Draws instantly; `fetchedAt` says how old it is. */
+  'prs.queue': [{ projectId: string; includeOther?: boolean }, ReviewQueue]
+  /** Polls `gh` now, then returns the queue. The `Refresh` button and the first open. */
+  'prs.refresh': [{ projectId: string }, ReviewQueue]
+  /** `PRs by me — N opened · M merged`, rolling 7 days. Null numbers mean no `gh`. */
+  'prs.counts': [{ projectId: string }, PrCounts]
+  /** Every project's queue at once, for `/prs`. */
+  'prs.all': [void, ReviewQueue[]]
+  /** The chooser's options: skills on disk, project favourites first, with measured estimates. */
+  'prs.reviewChoices': [{ projectId: string }, ReviewChoice[]]
+  /** Starts a review in an ephemeral worktree in plan mode. Returns once its session exists. */
+  'prs.startReview': [
+    { projectId: string; number: number; mode: 'skill' | 'interactive'; skill?: string | null },
+    PrReview,
+  ]
+  'prs.reviews': [{ projectId: string; number?: number }, PrReview[]]
+  /** The findings markdown, or null when the review wrote none. */
+  'prs.findings': [{ reviewId: string }, string | null]
 }
 
 /** One entry in the role picker. */
@@ -286,6 +311,10 @@ export type AtlasEvent =
   | { type: 'context.proposed'; projectId: string; proposal: ContextProposal }
   /** An auto-rebase pass did something. Nothing is emitted when it had nothing to do. */
   | { type: 'autoRebase.ran'; run: AutoRebaseRun }
+  /** A poll changed this project's pull requests — the queue and the strip refetch. */
+  | { type: 'prs.changed'; projectId: string }
+  /** A review started, finished or failed. */
+  | { type: 'review.changed'; review: PrReview }
 
 export type AtlasEventType = AtlasEvent['type']
 

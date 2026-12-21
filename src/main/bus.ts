@@ -27,6 +27,15 @@ class EventBus {
     return () => this.listeners.delete(listener)
   }
 
+  /**
+   * Whether any window is open. The PR poller asks: polling GitHub every two minutes for a UI
+   * nobody is looking at spends someone's rate limit on nothing (SPEC §9).
+   */
+  hasWindow(): boolean {
+    for (const window of this.windows) if (!window.isDestroyed()) return true
+    return false
+  }
+
   emit(event: AtlasEvent): void {
     for (const window of this.windows) {
       // A window can be closing between the `closed` handler and this call.
