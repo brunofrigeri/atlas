@@ -7,16 +7,38 @@ import { applyCompletion, tokenAt } from '../src/shared/composer-complete'
  */
 
 describe('tokenAt', () => {
-  it('offers slash commands only at the very start of the message', () => {
+  it('offers slash commands at the start and after whitespace, as orca does', () => {
     expect(tokenAt('/rev', 4)).toEqual({ kind: 'slash', query: 'rev', start: 0, end: 4 })
-    // Mid-sentence a slash is a path or a date, not a command.
+    expect(tokenAt('then /rev', 9)).toEqual({ kind: 'slash', query: 'rev', start: 5, end: 9 })
+  })
+
+  it('leaves a slash that follows a non-space as prose', () => {
+    // These are paths and dates, not commands: `and/or`, `src/main`, `12/03`.
     expect(tokenAt('and/or', 6)).toBeNull()
     expect(tokenAt('look at src/main', 16)).toBeNull()
+    expect(tokenAt('due 12/03', 9)).toBeNull()
   })
 
   it('stops offering commands once the message has moved on', () => {
     // `/review` followed by a space is a command that has been typed, not one being chosen.
     expect(tokenAt('/review the diff', 16)).toBeNull()
+  })
+
+  it('absorbs the rest of a name typed to the right of the caret', () => {
+    // Typed `/revi`, caret moved back one, picked `review`: the stray `i` is part of the name, so
+    // it is swallowed rather than left behind as `/reviewi`.
+    const token = tokenAt('/revi', 4)
+    if (!token) throw new Error('expected a token')
+    expect(applyCompletion('/revi', token, 'review')).toEqual({ text: '/review ', caret: 8 })
+  })
+
+  it('keeps a different word that follows the caret', () => {
+    const token = tokenAt('/rev', 4)
+    if (!token) throw new Error('expected a token')
+    expect(applyCompletion('/revdiff', token, 'review')).toEqual({
+      text: '/review diff',
+      caret: 8,
+    })
   })
 
   it('offers the whole list for a bare trigger', () => {

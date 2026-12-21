@@ -522,6 +522,21 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
         await press(key, 250)
       }
 
+      /*
+       * Close whatever is still open before the last shot. The toggles above are not enough on
+       * their own: the completions shot came out showing the palette, because the menu opened in
+       * the DOM underneath an overlay that was still painted over it.
+       */
+      await window.webContents.executeJavaScript(
+        `(async () => {
+           for (let i = 0; i < 3 && document.querySelector('.palette, .modal'); i++) {
+             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+             await new Promise((r) => setTimeout(r, 250));
+           }
+           return document.querySelector('.palette, .modal') === null;
+         })()`,
+      )
+
       // The composer's `/` menu. Typed into the real textarea rather than assigned, because the
       // menu opens off the caret position and `value = '/'` moves no caret.
       const completions = await window.webContents.executeJavaScript(

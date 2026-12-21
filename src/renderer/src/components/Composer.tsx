@@ -146,7 +146,12 @@ export function Composer({
                 event.preventDefault()
                 accept(option)
               }}
-              onMouseEnter={() => setCursor(index)}
+              // Real pointer movement moves the highlight, not mere hover: opening the menu under
+              // a resting pointer fires a zero-movement mousemove, and rows sliding under it during
+              // arrow-key navigation would otherwise steal the selection (orca's rule).
+              onMouseMove={(event) => {
+                if (event.movementX !== 0 || event.movementY !== 0) setCursor(index)
+              }}
             >
               <span className="mono nm">{option.label}</span>
               {option.tag && <span className="tag">{option.tag}</span>}

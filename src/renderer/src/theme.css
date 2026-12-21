@@ -17,8 +17,13 @@
   --shadow: 0 8px 24px rgba(27, 27, 26, 0.1), 0 1px 2px rgba(27, 27, 26, 0.06);
   --veil: rgba(27, 27, 26, 0.28);
 
-  --font-ui: Inter, -apple-system, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  /* Orca's own stacks (src/renderer/src/assets/main.css), so a session here reads like a session
+     there. Neither repo ships Geist to the desktop renderer: without it this falls back to the
+     system face, which is what orca does on this machine too. */
+  --font-ui: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono:
+    'SF Mono', SFMono-Regular, 'Cascadia Mono', 'Cascadia Code', Menlo, Consolas,
+    'Liberation Mono', ui-monospace, monospace;
 }
 
 [data-theme='dark'] {
@@ -915,17 +920,15 @@ details.grp .inner {
 }
 
 /*
- * The conversation is monospaced, the chrome around it is not.
- *
- * This is the one place atlas should feel like the terminal someone ran `claude` in: prose, diffs,
- * file paths and tool output share a column, and a proportional font makes the diffs and the paths
- * read as a different kind of thing from the sentence they are in.
+ * The conversation is prose, not terminal output — this follows orca, whose chat body is sans at
+ * 13/20 with monospace kept for code, paths and tool rows. Monospacing the whole transcript was
+ * tried here first and read as a log file: the model writes sentences, and sentences in a fixed
+ * pitch are harder to read, not more faithful.
  */
 .transcript,
 .composer textarea {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: calc(20 / 13);
 }
 
 /* Rendered markdown brings its own block spacing, so the pre-wrap that the user's plain text needs
