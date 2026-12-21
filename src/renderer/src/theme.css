@@ -926,7 +926,7 @@ details.grp .inner {
  * pitch are harder to read, not more faithful.
  */
 .transcript,
-.composer textarea {
+.composer .prompt-input {
   font-size: 13px;
   line-height: calc(20 / 13);
 }
@@ -1104,18 +1104,74 @@ details.grp .inner {
   min-width: 0;
 }
 
-.composer textarea {
+.composer .prompt {
   width: 100%;
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--hair);
   border-radius: 8px;
-  padding: 8px 10px;
-  resize: vertical;
-  min-height: 42px;
 }
 
-.composer textarea:focus-visible {
+/* The editable itself scrolls, so a long prompt grows to a point and then stays put. */
+.composer .prompt-input {
+  padding: 8px 10px;
+  min-height: 42px;
+  max-height: 40vh;
+  overflow-y: auto;
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.composer .prompt:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.composer .prompt-input p {
+  margin: 0;
+}
+
+/* Placeholder: ProseMirror leaves the paragraph empty, so the text is drawn from CSS. */
+.composer .prompt-input p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/*
+ * A pill is one thing, not a run of characters: it reads as a chip and the caret steps over it.
+ * `white-space: nowrap` matters — a path broken across two lines stops looking like one object.
+ */
+.pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  white-space: nowrap;
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+  padding: 0 5px;
+  margin: 0 1px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--sunk);
+  cursor: default;
+}
+
+.pill-sigil {
+  color: var(--muted);
+}
+
+.pill.command {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ProseMirror's own class for a selected atom — without this, selecting a pill shows nothing. */
+.pill.ProseMirror-selectednode {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }

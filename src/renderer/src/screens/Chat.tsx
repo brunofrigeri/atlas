@@ -189,6 +189,7 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
   const [busy, setBusy] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
   const seeded = useRef('')
+  const restore = useRef<((prompt: string) => void) | null>(null)
 
   // Seed once per session id. A later refetch must not replace entries that arrived by event in
   // the meantime, which is exactly what re-seeding on every `detail` change would do.
@@ -264,20 +265,18 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [sessionId, running, answer])
 
-  async function send(): Promise<void> {
-    const value = text.trim()
-    if (!value) return
-    setBusy(true)
+  /**
+   * The draft lives in the editor, not here: a prompt is a document now, and keeping a second copy
+   * of it in React state is how the two drift apart. On failure the message goes back in the box.
+   */
+  async function send(prompt: string): Promise<void> {
     setError('')
-    setText('')
     try {
-      await invoke('sessions.send', { id: sessionId, text: value })
+      await invoke('sessions.send', { id: sessionId, text: prompt })
       await client.invalidateQueries({ queryKey: ['sessions.list'] })
     } catch (caught) {
       setError(errorMessage(caught))
-      setText(value)
-    } finally {
-      setBusy(false)
+      restore.current?.(prompt)
     }
   }
 
@@ -321,30 +320,15 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
 
       {error && <div className="errbox">{error}</div>}
 
-      <footer className="composer">
-        <Composer
-          sessionId={sessionId}
-          projectId={session?.projectId ?? ''}
-          text={text}
-          running={running}
-          onChange={setText}
-          onSend={() => void send()}
-        />
-        <div className="composer-side">
-          {/* Cost in USD only above the composer (SPEC §10): the token breakdown lives in the
-              inspector, and a number nobody can act on does not belong next to the send button. */}
-          <span className="muted mono">{usd(session?.usage.totalCostUsd ?? 0)}</span>
-          {running ? (
-            <button className="btn" onClick={() => void invoke('sessions.interrupt', { id: sessionId })}>
-              Stop
-            </button>
-          ) : (
-            <button className="btn primary" disabled={busy || !text.trim()} onClick={() => void send()}>
-              Send
-            </button>
-          )}
-        </div>
-      </footer>
+      <Composer
+        sessionId={sessionId}
+        projectId={session?.projectId ?? ''}
+        running={running}
+        costLabel={usd(session?.usage.totalCostUsd ?? 0)}
+        onSend={(prompt) => void send(prompt)}
+        onInterrupt={() => void invoke('sessions.interrupt', { id: sessionId })}
+        restoreRef={restore}
+      />
     </div>
   )
 }

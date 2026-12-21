@@ -537,31 +537,63 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          })()`,
       )
 
-      // The composer's `/` menu. Typed into the real textarea rather than assigned, because the
-      // menu opens off the caret position and `value = '/'` moves no caret.
-      const completions = await window.webContents.executeJavaScript(
+      /*
+       * The composer's `/` menu, and then a file pill.
+       *
+       * `execCommand('insertText')` rather than assigning a value: the composer is a ProseMirror
+       * editor, so there is no value to assign — the text has to arrive as real input for the
+       * editor's own handlers to see it and for the menu to open off the caret.
+       */
+      const type = async (text: string, settle = 900) =>
+        await window.webContents.executeJavaScript(
+          `(async () => {
+             const area = document.querySelector('.composer .prompt-input');
+             if (!area) return { typed: false };
+             area.focus();
+             document.execCommand('insertText', false, ${JSON.stringify(text)});
+             await new Promise((r) => setTimeout(r, ${settle}));
+             return {
+               typed: true,
+               prompt: area.innerText,
+               options: [...document.querySelectorAll('.completion')].map((n) => n.innerText).slice(0, 6),
+             };
+           })()`,
+        )
+
+      await window.webContents.executeJavaScript(
         `(async () => {
            window.__atlasNavigate(${JSON.stringify(chatHash.replace(/^#/, ''))});
            await new Promise((r) => setTimeout(r, 700));
-           const area = document.querySelector('.composer textarea');
-           if (!area) return { typed: false };
-           const setter = Object.getOwnPropertyDescriptor(
-             window.HTMLTextAreaElement.prototype, 'value',
-           ).set;
-           setter.call(area, '/');
-           area.dispatchEvent(new Event('input', { bubbles: true }));
-           area.focus();
-           area.setSelectionRange(1, 1);
-           area.dispatchEvent(new KeyboardEvent('keyup', { key: '/', bubbles: true }));
+         })()`,
+      )
+      const completions = await type('/')
+      console.log('shot completions', JSON.stringify(completions))
+      previous = await shoot(window, join(dir, 'completions.png'), previous)
+
+      // Accept the highlighted command, then reference a file: the shot is of the pills, which are
+      // the whole reason for the editor.
+      const pills = await window.webContents.executeJavaScript(
+        `(async () => {
+           const area = document.querySelector('.composer .prompt-input');
+           if (!area) return { ok: false };
+           area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+           await new Promise((r) => setTimeout(r, 400));
+           document.execCommand('insertText', false, 'look at @READ');
            await new Promise((r) => setTimeout(r, 900));
+           const first = document.querySelector('.completion');
+           if (first) {
+             area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+             await new Promise((r) => setTimeout(r, 400));
+           }
            return {
-             typed: true,
-             options: [...document.querySelectorAll('.completion')].map((n) => n.innerText).slice(0, 8),
+             ok: true,
+             prompt: area.innerText,
+             pills: [...document.querySelectorAll('.pill')].map((n) => n.innerText),
            };
          })()`,
       )
-      console.log('shot completions', JSON.stringify(completions))
-      previous = await shoot(window, join(dir, 'completions.png'), previous)
+      console.log('shot pills', JSON.stringify(pills))
+      previous = await shoot(window, join(dir, 'pills.png'), previous)
     }
     app.exit(0)
   } catch (error) {

@@ -59,9 +59,11 @@ the review chooser can be looked at. A scratch repo has no GitHub remote, so a r
 answers `unavailable` — which is worth seeing, but not at the cost of never seeing the queue. The
 seam is `seedPullRequestsForSmoke`, which no command reaches.
 
-`completions.png` is taken by typing a real `/` into the composer's textarea — the menu opens off
-the caret, so assigning `value` would show nothing. What it lists is whatever the fixture and the
-engineer's own `~/.claude` actually have on disk, which is the point: atlas does not own that list.
+`completions.png` and `pills.png` are taken by typing into the composer with
+`document.execCommand('insertText')`. The composer is a ProseMirror editor, so there is no `value`
+to assign — the text has to arrive as real input for the editor's handlers to see it and for the
+menu to open off the caret. What the menu lists is whatever the fixture and the engineer's own
+`~/.claude` actually have on disk, which is the point: atlas does not own that list.
 
 A real session, end to end — **this one spends real tokens** (about $0.40 on Opus, nearly all of it
 the first turn's cache write), which is why it is not part of `pnpm test`:

@@ -1,16 +1,33 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
-import type { SlashCommand } from '@shared/types'
-import { applyCompletion, tokenAt, type CompletionToken } from '@shared/composer-complete'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type MutableRefObject,
+} from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import type { Editor } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import Placeholder from '@tiptap/extension-placeholder'
+import type { SlashCommand as SlashCommandItem } from '@shared/types'
+import { tokenAt, type CompletionToken } from '@shared/composer-complete'
+import { COMMAND_NODE, docToPrompt, FILE_NODE, type PromptNode } from '@shared/prompt-doc'
 import { invoke } from '../bridge'
 import { useCommandQuery } from '../data'
+import { FileReference, SlashCommand } from './prompt/prompt-nodes'
 
 /**
- * The message box, with the two completions `claude` has: `/` for skills and commands, `@` for
- * files in the session's own working directory.
+ * The message box: a TipTap editor, so a file reference and a slash command are *nodes* rather than
+ * runs of characters. Rewrite the sentence around a path and the path is still a path.
  *
- * The menu owns Enter, Tab, the arrows and Escape *only while it is open*. That is the whole design
- * problem here: Enter sends a message, Escape twice interrupts a turn, and an autocomplete that
- * swallowed either of those permanently would be worse than having none.
+ * Everything the model receives still comes out as text (`docToPrompt`) — the pills are how the
+ * prompt reads on screen, not a different protocol.
+ *
+ * Only prose extensions are enabled. Bold, code, headings and lists are deliberately off: their
+ * input rules would eat the markdown someone types *for the model* — `**important**` would become
+ * bold text and serialise back as `important`, silently dropping the emphasis from the prompt.
  */
 
 const MAX_ROWS = 10
@@ -18,27 +35,90 @@ const MAX_ROWS = 10
 export function Composer({
   sessionId,
   projectId,
-  text,
   running,
-  onChange,
+  costLabel,
   onSend,
+  onInterrupt,
+  restoreRef,
 }: {
   sessionId: string
   projectId: string
-  text: string
   running: boolean
-  onChange: (next: string) => void
-  onSend: () => void
+  /** Shown next to Send. Formatted by the screen, which owns what a session costs. */
+  costLabel: string
+  /** Given the serialised prompt. The editor owns the draft; the screen owns the sending. */
+  onSend: (prompt: string) => void
+  onInterrupt: () => void
+  /** Filled with a way to put a prompt back in the box — used when sending failed. */
+  restoreRef?: MutableRefObject<((prompt: string) => void) | null>
 }): JSX.Element {
-  const area = useRef<HTMLTextAreaElement>(null)
   const [token, setToken] = useState<CompletionToken | null>(null)
   const [cursor, setCursor] = useState(0)
   const [files, setFiles] = useState<string[]>([])
+  const [empty, setEmpty] = useState(true)
 
   const commands = useCommandQuery('sessions.commands', { projectId })
 
-  // Files are asked for per query rather than held in the renderer: the list is the repo's, it
-  // changes under us, and main already caches it for a few seconds.
+  // The menu's state has to be readable from a ProseMirror keymap, which is built once and does not
+  // see React state. A ref is the bridge.
+  const menu = useRef<{ token: CompletionToken | null; options: Option[]; cursor: number }>({
+    token: null,
+    options: [],
+    cursor: 0,
+  })
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        blockquote: false,
+        bold: false,
+        bulletList: false,
+        code: false,
+        codeBlock: false,
+        heading: false,
+        horizontalRule: false,
+        italic: false,
+        listItem: false,
+        orderedList: false,
+        strike: false,
+        link: false,
+      }),
+      Placeholder.configure({
+        placeholder: () =>
+          running ? 'Claude is working — your message queues' : 'Message Claude…',
+      }),
+      FileReference,
+      SlashCommand,
+    ],
+    editorProps: {
+      attributes: { class: 'prompt-input' },
+      handleKeyDown: (_view, event) => handleKeyDown(event),
+    },
+    onUpdate: ({ editor: current }) => {
+      setEmpty(current.isEmpty)
+      resync(current)
+    },
+    onSelectionUpdate: ({ editor: current }) => resync(current),
+  })
+
+  /** The text before the caret, with pills already in their token form — what `tokenAt` reads. */
+  function textBeforeCaret(current: Editor): string {
+    return current.state.doc.textBetween(0, current.state.selection.from, '\n', (node) =>
+      node.type.name === FILE_NODE
+        ? `@${node.attrs.path} `
+        : node.type.name === COMMAND_NODE
+          ? `/${node.attrs.name} `
+          : '',
+    )
+  }
+
+  const resync = useCallback((current: Editor): void => {
+    const before = textBeforeCaret(current)
+    const next = tokenAt(before, before.length)
+    setToken(next)
+    setCursor(0)
+  }, [])
+
   useEffect(() => {
     if (token?.kind !== 'file') return
     let live = true
@@ -56,12 +136,15 @@ export function Composer({
 
   const options = useMemo<Option[]>(() => {
     if (!token) return []
-    if (token.kind === 'file') return files.map((path) => ({ value: path, label: path, hint: '' }))
+    if (token.kind === 'file') {
+      return files.map((path) => ({ kind: 'file' as const, value: path, label: path, hint: '' }))
+    }
     const needle = token.query.toLowerCase()
     return (commands.data ?? [])
       .filter((command) => command.name.toLowerCase().includes(needle))
       .slice(0, MAX_ROWS)
       .map((command) => ({
+        kind: 'slash' as const,
         value: command.name,
         label: `/${command.name}`,
         hint: command.description,
@@ -70,84 +153,120 @@ export function Composer({
   }, [token, files, commands.data])
 
   const open = Boolean(token) && options.length > 0
-  const active = options[Math.min(cursor, options.length - 1)]
+  menu.current = { token, options, cursor }
 
-  function resync(): void {
-    const element = area.current
-    if (!element) return
-    const next = tokenAt(element.value, element.selectionStart ?? 0)
-    setToken(next)
-    setCursor(0)
-  }
+  /**
+   * Replace the typed token with a node.
+   *
+   * The token is always plain text — the triggers cannot fire inside a pill — so its length in
+   * characters is its length in document positions, and the range can be computed from the caret.
+   */
+  const accept = useCallback(
+    (option: Option, current: Editor, active: CompletionToken): void => {
+      const at = current.state.selection.from
+      const from = at - (active.end - active.start)
+      current
+        .chain()
+        .focus()
+        .deleteRange({ from, to: at })
+        .insertContent([
+          option.kind === 'file'
+            ? { type: FILE_NODE, attrs: { path: option.value } }
+            : { type: COMMAND_NODE, attrs: { name: option.value } },
+          { type: 'text', text: ' ' },
+        ])
+        .run()
+      setToken(null)
+    },
+    [],
+  )
 
-  function accept(option: Option): void {
-    if (!token) return
-    const result = applyCompletion(text, token, option.value)
-    onChange(result.text)
-    setToken(null)
-    // The caret has to be put back by hand: React re-renders the value and the browser would
-    // otherwise drop the caret at the end of whatever is now in the box.
-    requestAnimationFrame(() => {
-      const element = area.current
-      if (!element) return
-      element.focus()
-      element.setSelectionRange(result.caret, result.caret)
-    })
-  }
+  function handleKeyDown(event: KeyboardEvent): boolean {
+    // Mid-composition (Japanese, Chinese, Korean input), Enter commits the candidate the IME is
+    // showing. Sending the message on that keystroke would send a half-typed word and steal the
+    // commit — `isComposing` is the only reliable signal, so nothing below runs during one.
+    if (event.isComposing || event.keyCode === 229) return false
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (open && active) {
+    const current = editor
+    const state = menu.current
+    const active = state.options[Math.min(state.cursor, state.options.length - 1)]
+
+    if (current && state.token && active) {
       if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        setCursor((at) => (at + 1) % options.length)
-        return
+        setCursor((at) => (at + 1) % state.options.length)
+        return true
       }
       if (event.key === 'ArrowUp') {
-        event.preventDefault()
-        setCursor((at) => (at - 1 + options.length) % options.length)
-        return
+        setCursor((at) => (at - 1 + state.options.length) % state.options.length)
+        return true
       }
       if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !event.metaKey)) {
-        event.preventDefault()
-        accept(active)
-        return
+        accept(active, current, state.token)
+        return true
       }
       if (event.key === 'Escape') {
-        // Only the menu closes. The Esc-Esc interrupt lives on `window`, so stopping propagation
-        // here is what keeps the first Esc from also counting as half an interrupt.
-        event.preventDefault()
+        // Only the menu closes. Esc-Esc interrupts a turn from a window listener, so this one
+        // press must not reach it.
         event.stopPropagation()
         setToken(null)
-        return
+        return true
       }
     }
 
-    // Enter sends, Shift+Enter is a newline, ⌘Enter sends too — for fingers that learned it
-    // elsewhere.
+    // Enter sends, Shift+Enter is a newline, ⌘Enter sends too.
     if (event.key === 'Enter' && (event.metaKey || !event.shiftKey)) {
-      event.preventDefault()
-      onSend()
+      send()
+      return true
     }
+    return false
   }
 
+  const send = useCallback((): void => {
+    if (!editor) return
+    const prompt = docToPrompt(editor.getJSON() as PromptNode)
+    if (!prompt) return
+    editor.commands.clearContent(true)
+    setEmpty(true)
+    onSend(prompt)
+  }, [editor, onSend])
+
+  useEffect(() => {
+    if (!restoreRef) return
+    // Plain text, not the original document: a send that failed is rare, and restoring the words is
+    // what matters. The pills can be re-picked.
+    restoreRef.current = (prompt: string) => {
+      editor?.commands.setContent(prompt)
+      editor?.commands.focus('end')
+      setEmpty(false)
+    }
+    return () => {
+      restoreRef.current = null
+    }
+  }, [editor, restoreRef])
+
+  // The placeholder depends on whether a turn is running, and the extension is built once.
+  useEffect(() => {
+    editor?.view.dispatch(editor.state.tr)
+  }, [running, editor])
+
   return (
-    <div className="composer-box">
-      {open && (
-        <div className="completions" role="listbox">
+    <footer className="composer">
+      <div className="composer-box">
+        {open && token && editor && (
+          <div className="completions" role="listbox">
           {options.map((option, index) => (
             <button
               key={option.value}
               role="option"
               aria-selected={index === cursor}
               className={index === cursor ? 'completion on' : 'completion'}
-              // `mousedown` rather than `click`: a click would blur the textarea first, and the
-              // caret restore would then fight the blur.
-              onMouseDown={(event) => {
+              // Accept before focus moves: the editor owns the caret this replaces.
+              onPointerDown={(event) => {
                 event.preventDefault()
-                accept(option)
+                accept(option, editor, token)
               }}
-              // Real pointer movement moves the highlight, not mere hover: opening the menu under
-              // a resting pointer fires a zero-movement mousemove, and rows sliding under it during
+              // Real pointer movement moves the highlight, not mere hover: a menu opening under a
+              // resting pointer fires a zero-movement mousemove, and rows sliding under it during
               // arrow-key navigation would otherwise steal the selection (orca's rule).
               onMouseMove={(event) => {
                 if (event.movementX !== 0 || event.movementY !== 0) setCursor(index)
@@ -160,25 +279,28 @@ export function Composer({
           ))}
         </div>
       )}
-      <textarea
-        ref={area}
-        value={text}
-        rows={2}
-        placeholder={running ? 'Claude is working — your message queues' : 'Message Claude…'}
-        onChange={(event) => {
-          onChange(event.target.value)
-          resync()
-        }}
-        onKeyUp={resync}
-        onClick={resync}
-        onBlur={() => setToken(null)}
-        onKeyDown={onKeyDown}
-      />
-    </div>
+        <EditorContent editor={editor} className="prompt" />
+      </div>
+      <div className="composer-side">
+        {/* Cost in USD only above the composer (SPEC §10): the token breakdown lives in the
+            inspector, and a number nobody can act on does not belong next to the send button. */}
+        <span className="muted mono">{costLabel}</span>
+        {running ? (
+          <button className="btn" onClick={onInterrupt}>
+            Stop
+          </button>
+        ) : (
+          <button className="btn primary" disabled={empty} onClick={() => send()}>
+            Send
+          </button>
+        )}
+      </div>
+    </footer>
   )
 }
 
 interface Option {
+  kind: 'file' | 'slash'
   value: string
   label: string
   hint: string
@@ -186,7 +308,7 @@ interface Option {
 }
 
 /** Where the command came from, in the one word that matters: a project skill is the house's. */
-function tagOf(command: SlashCommand): string {
+function tagOf(command: SlashCommandItem): string {
   if (command.source === 'project') return 'project'
   if (command.source === 'plugin') return 'plugin'
   return command.kind === 'skill' ? 'skill' : 'command'
