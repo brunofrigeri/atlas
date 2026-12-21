@@ -5,8 +5,9 @@ import {
   useQueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { CommandArg, CommandName, CommandResult } from '@shared/ipc'
+import type { BaseStatus } from '@shared/types'
 import { atlas, invoke } from './bridge'
 
 /**
@@ -63,6 +64,7 @@ export function useLiveInvalidation(): void {
       switch (event.type) {
         case 'project.changed':
           void client.invalidateQueries({ queryKey: ['projects.list'] })
+          void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
           void client.invalidateQueries({ queryKey: ['projects.get'] })
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           break
@@ -71,6 +73,7 @@ export function useLiveInvalidation(): void {
           void client.invalidateQueries({ queryKey: ['projects.get'] })
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           void client.invalidateQueries({ queryKey: ['projects.list'] })
+          void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
           break
         case 'session.changed':
         case 'session.usage':
@@ -79,6 +82,9 @@ export function useLiveInvalidation(): void {
           // (`session-stream.ts`).
           void client.invalidateQueries({ queryKey: ['sessions.get'] })
           void client.invalidateQueries({ queryKey: ['sessions.list'] })
+          // A session going live is the first of the three rebase refusals, so the base badge's
+          // button has to disappear the moment one starts (SPEC §7).
+          void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
           void client.invalidateQueries({ queryKey: ['projects.get'] })
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           break
@@ -99,6 +105,22 @@ export function useLiveInvalidation(): void {
       }
     })
   }, [client])
+}
+
+/**
+ * Every sub-ticket's base status for one project, keyed by ticket id (SPEC §7).
+ *
+ * One query for the whole screen: each status is several git invocations, so a query per row would
+ * put twenty sub-tickets' worth of git processes behind every navigation.
+ */
+export function useBaseStatuses(projectId: string): Map<string, BaseStatus> {
+  const { data } = useCommandQuery('projects.baseStatuses', { id: projectId }, {
+    enabled: Boolean(projectId),
+  })
+  return useMemo(
+    () => new Map((data ?? []).map((status) => [status.ticketId, status])),
+    [data],
+  )
 }
 
 /** The message from a rejected command, with the `[command]` prefix main adds kept intact. */

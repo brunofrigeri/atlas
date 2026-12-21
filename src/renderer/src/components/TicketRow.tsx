@@ -1,10 +1,11 @@
 import { useState, type JSX } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import type { TicketSummary } from '@shared/types'
+import type { BaseStatus, TicketSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage } from '../data'
 import { billedTokens, tokens, usd } from '../format'
+import { BaseBadge } from './BaseBadge'
 import { HeldWorktree } from './HeldWorktree'
 import { ProgressLog, useWorktreeProgress } from './WorktreeProgress'
 
@@ -17,9 +18,12 @@ import { ProgressLog, useWorktreeProgress } from './WorktreeProgress'
 export function TicketRow({
   ticket,
   projectId,
+  baseStatus,
 }: {
   ticket: TicketSummary
   projectId: string
+  /** Read once per project (`projects.baseStatuses`) and handed down, not fetched per row. */
+  baseStatus?: BaseStatus
 }): JSX.Element {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -110,6 +114,7 @@ export function TicketRow({
       </div>
 
       {error && <div className="errbox">{error}</div>}
+      {baseStatus && <BaseBadge status={baseStatus} />}
       {steps.length > 0 && busy && <ProgressLog steps={steps} />}
       {held && worktree && <HeldWorktree worktree={worktree} />}
       {broken && worktree && (

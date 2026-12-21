@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
+import { execa } from 'execa'
 import { stopAllRunners } from './agent/session-runner'
 import { bus } from './bus'
 import { registerCommands } from './commands'
@@ -193,6 +194,24 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          await wait(600);
          const heldScreen = text();
 
+         // A dependent sub-ticket (M4), based on the held one rather than on develop — its worktree
+         // is the one that stays, so the base badge still has a base at screenshot time. Main moves
+         // that base on with a commit before the shots are taken.
+         //
+         // The scratch-file post-create is cleared first: inherited by this worktree it would make
+         // the row permanently dirty, and a dirty row never shows the Catch up button.
+         await window.atlas.invoke('projects.config.set', {
+           id: project.id,
+           config: { ...detail.config, postCreate: [] },
+         });
+         const dependent = await window.atlas.invoke('tickets.create', {
+           projectId: project.id, subProjectId: sub.id, key: 'SCHED-5205',
+           title: 'Grid geometry', baseType: 'ticket', baseTicketId: held.id,
+           createWorktree: true,
+         });
+         const afterDependent = await window.atlas.invoke('projects.get', { id: project.id });
+         const basePath = (afterDependent.worktrees.find((w) => w.ticketId === held.id) ?? {}).path ?? null;
+
          // The chat screen, with a session created but nothing sent: creating one costs nothing,
          // and this is the only check that the screen lays out before any token is spent.
          const session = await window.atlas.invoke('sessions.create', {
@@ -228,7 +247,8 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
          const removal = await window.atlas.invoke('tickets.markDone', { id: ticket.id });
          await wait(600);
          return {
-           branch: ticket.branch, removal, heldResult, projectsScreen, projectScreen, subScreen,
+           branch: ticket.branch, removal, heldResult, basePath, dependentBranch: dependent.branch,
+           projectsScreen, projectScreen, subScreen,
            heldScreen, chatScreen, projectWithContext, after: text(),
            context: {
              docs: docs.map((d) => d.id + ' [' + d.scope + ']'),
@@ -249,6 +269,20 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
        })()`,
     )
     console.log('smoke', JSON.stringify(result, null, 2))
+
+    // Move the dependent's base on by one commit, so the badge reads "1 behind" in the screenshots.
+    // Done here rather than through a command: committing fixture data is not something the product
+    // should be able to do, and main is where git already lives.
+    if (typeof result.basePath === 'string') {
+      const at = { cwd: result.basePath as string, reject: false as const }
+      writeFileSync(join(result.basePath as string, 'grid.ts'), 'export const band = 48\n')
+      await execa('git', ['add', 'grid.ts'], at)
+      await execa(
+        'git',
+        ['-c', 'user.email=smoke@atlas.local', '-c', 'user.name=atlas smoke', 'commit', '-m', 'base moves on'],
+        at,
+      )
+    }
 
     // A PNG per screen, so the layout can be looked at rather than inferred from innerText.
     const shots = process.argv.find((arg) => arg.startsWith('--shots='))

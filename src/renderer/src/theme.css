@@ -1119,6 +1119,35 @@ details.grp .inner {
   color: var(--muted);
 }
 
+/* ---------- dependent branches (M4) ---------- */
+
+/* Indented under its row and quieter than it: the base is a fact about the sub-ticket above, not a
+   row of its own competing for the same attention. */
+.base {
+  margin: -2px 0 8px 26px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--hair);
+  font-size: 13px;
+}
+
+.base-h,
+.base-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.base-done {
+  padding-top: 6px;
+}
+
+.conflicts {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--err);
+}
+
 /* ---------- context (M3) ---------- */
 
 /* The scope is the meaning, so it is a word with a colour, not an icon: "project" and "ticket" are

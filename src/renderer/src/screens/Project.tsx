@@ -9,7 +9,7 @@ import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
 import { UsageStrip } from '../components/UsageStrip'
-import { errorMessage, useCommandQuery } from '../data'
+import { errorMessage, useBaseStatuses, useCommandQuery } from '../data'
 import {
   billedTokens,
   plural,
@@ -34,6 +34,7 @@ export function Project(): JSX.Element {
   const [newTicket, setNewTicket] = useState(false)
 
   const { data, error, isLoading } = useCommandQuery('projects.get', { id: projectId })
+  const bases = useBaseStatuses(projectId)
 
   if (error) return <div className="page"><div className="errbox">{errorMessage(error)}</div></div>
   if (isLoading || !data) return <div className="page"><div className="page-sub">Loading…</div></div>
@@ -132,7 +133,12 @@ export function Project(): JSX.Element {
             <span>own branch and worktree, no sub-project</span>
           </div>
           {looseTickets.map((ticket) => (
-            <TicketRow key={ticket.id} ticket={ticket} projectId={project.id} />
+            <TicketRow
+              key={ticket.id}
+              ticket={ticket}
+              projectId={project.id}
+              baseStatus={bases.get(ticket.id)}
+            />
           ))}
         </div>
       )}

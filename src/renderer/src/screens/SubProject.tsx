@@ -6,7 +6,7 @@ import { ContextPicker } from '../components/ContextPicker'
 import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
-import { errorMessage, useCommandQuery } from '../data'
+import { errorMessage, useBaseStatuses, useCommandQuery } from '../data'
 import {
   ago,
   billedTokens,
@@ -30,6 +30,7 @@ export function SubProject(): JSX.Element {
 
   const { data, error, isLoading } = useCommandQuery('subProjects.get', { id: subId })
   const { data: projectDetail } = useCommandQuery('projects.get', { id: projectId })
+  const baseStatuses = useBaseStatuses(projectId)
 
   if (error) return <div className="page"><div className="errbox">{errorMessage(error)}</div></div>
   if (isLoading || !data) return <div className="page"><div className="page-sub">Loading…</div></div>
@@ -134,7 +135,12 @@ export function SubProject(): JSX.Element {
                 dim={status === 'done'}
               >
                 {inStatus.map((ticket) => (
-                  <TicketRow key={ticket.id} ticket={ticket} projectId={projectId} />
+                  <TicketRow
+                    key={ticket.id}
+                    ticket={ticket}
+                    projectId={projectId}
+                    baseStatus={baseStatuses.get(ticket.id)}
+                  />
                 ))}
               </StatusGroup>
             )

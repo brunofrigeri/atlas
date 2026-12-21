@@ -1,6 +1,6 @@
 import type { BaseStatus, ProjectConfig, Ticket } from '@shared/types'
 import * as git from './git'
-import { getTicket, liveSessionCount } from './store/tickets'
+import { getTicket, listProjectTickets, liveSessionCount } from './store/tickets'
 import { getWorktreeByTicket } from './store/worktrees'
 import { inspectWorktree } from './worktree-service'
 
@@ -75,6 +75,35 @@ export async function baseStatusOf(
   status.canRebase =
     status.refusal === null && (status.behind > 0 || status.baseMergedIntoDefault)
   return status
+}
+
+/**
+ * Every sub-ticket in a project, in one pass.
+ *
+ * Sequential, not `Promise.all`: each status is several git invocations, and twenty sub-tickets
+ * fanned out at once is eighty git processes competing for the same object store. The screens are
+ * reading a cached result, so a few hundred milliseconds here costs nothing a person notices.
+ *
+ * Sub-tickets without a worktree are skipped rather than reported: there is no branch to compare,
+ * and a row with no worktree already says so.
+ */
+export async function baseStatusesOf(
+  projectId: string,
+  root: string,
+  config: ProjectConfig,
+): Promise<BaseStatus[]> {
+  const statuses: BaseStatus[] = []
+  for (const ticket of listProjectTickets(projectId)) {
+    const worktree = getWorktreeByTicket(ticket.id)
+    if (!worktree || worktree.state === 'removed') continue
+    try {
+      statuses.push(await baseStatusOf(ticket, root, config))
+    } catch {
+      // A worktree that has been deleted from disk, or a branch someone removed by hand: the other
+      // rows must still get their numbers.
+    }
+  }
+  return statuses
 }
 
 /**

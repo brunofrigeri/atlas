@@ -135,6 +135,11 @@ export interface Commands {
   'tickets.setStatus': [{ id: string; status: TicketStatus | null }, Ticket]
   /** What this sub-ticket's base is doing — behind/ahead, merged, and whether a rebase may run. */
   'tickets.baseStatus': [{ id: string }, BaseStatus]
+  /**
+   * Every sub-ticket's base status in one pass. The rows need this at a glance, and one query per
+   * row would be four git processes per sub-ticket on every screen load.
+   */
+  'projects.baseStatuses': [{ id: string }, BaseStatus[]]
   /** Catch up with the base. Refused while a session runs, the tree is dirty, or mid-rebase. */
   'tickets.rebase': [{ id: string }, RebaseResult]
   /** Move a dependent whose base has merged onto the default branch. */
