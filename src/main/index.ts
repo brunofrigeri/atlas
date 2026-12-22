@@ -676,6 +676,82 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       )
       console.log('shot dark', JSON.stringify(dark))
       previous = await shoot(window, join(dir, 'dark.png'), previous)
+
+      /*
+       * The approval card, which no other shot reaches: a real one needs a live `canUseTool`, and
+       * the only run with a subprocess is `--session-smoke`, which spends money. The card is drawn
+       * from a bus event, so emitting one here is the same path the real thing takes — it simply
+       * has no runner behind it, and nothing in this run answers it.
+       *
+       * Two questions, deliberately: one of-these and one as-many-as-apply, so the shot shows both
+       * markers and the free-text row under each.
+       */
+      const askedSession = chatHash.split('session=')[1] ?? ''
+      bus.emit({
+        type: 'session.approval',
+        sessionId: askedSession,
+        approval: {
+          id: 'smoke-ask-1',
+          sessionId: askedSession,
+          toolUseId: 'smoke-ask-use-1',
+          toolName: 'AskUserQuestion',
+          summary: 'Where should the venue join happen?',
+          input: {},
+          askedAt: new Date().toISOString(),
+          questions: [
+            {
+              header: 'Join',
+              question: 'Where should the venue join happen?',
+              options: [
+                { label: 'In the adapter', description: 'One pass over the page, venues looked up from the cached map' },
+                { label: 'In the store', description: 'Join once per corpus change, so a re-render never re-joins' },
+              ],
+              multiSelect: false,
+            },
+            {
+              header: 'Checks',
+              question: 'Which checks should run before the PR?',
+              options: [
+                { label: 'Unit tests', description: 'jest-expo, both presets' },
+                { label: 'Standards', description: 'The commit gate' },
+                { label: 'Simulator', description: 'iOS and Android, by hand' },
+              ],
+              multiSelect: true,
+            },
+          ],
+        },
+      })
+      const asked = await window.webContents.executeJavaScript(
+        `(async () => {
+           const toggle = [...document.querySelectorAll('button')].find((b) => /dark|light/i.test(b.textContent ?? ''));
+           toggle?.click();
+           await new Promise((r) => setTimeout(r, 400));
+           /*
+            * Empty the composer and close its menu first. The previous shots leave a slash token in
+            * the editor, and the completion list is drawn above the composer — straight over the
+            * card this shot is of, which is exactly how the first approval.png came out.
+            */
+           const area = document.querySelector('.composer .prompt-input');
+           if (area) {
+             area.focus();
+             document.execCommand('selectAll');
+             document.execCommand('delete');
+             area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+           }
+           await new Promise((r) => setTimeout(r, 400));
+           // The card is the newest thing in the conversation, so it is below the fold.
+           document.querySelector('.approval')?.scrollIntoView({ block: 'center' });
+           await new Promise((r) => setTimeout(r, 400));
+           return {
+             menu: document.querySelectorAll('.completion').length,
+             cards: document.querySelectorAll('.approval').length,
+             others: document.querySelectorAll('.approval .opt.other').length,
+             markers: { pip: document.querySelectorAll('.approval .pip').length, box: document.querySelectorAll('.approval .box').length },
+           };
+         })()`,
+      )
+      console.log('shot approval', JSON.stringify(asked))
+      previous = await shoot(window, join(dir, 'approval.png'), previous)
     }
     app.exit(0)
   } catch (error) {
