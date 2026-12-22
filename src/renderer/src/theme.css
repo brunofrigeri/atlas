@@ -933,15 +933,46 @@ details.grp .inner {
   min-width: 0;
 }
 
+/*
+ * The two sides of the conversation have to be told apart at a glance, and in a terminal-shaped
+ * transcript that cannot be done with bubbles or with a name on every turn.
+ *
+ * So they are told apart by *shape*: what you typed is a framed block — the input you handed over,
+ * closed and unchangeable — and the answer is open text in the gutter beside a marker, the way a
+ * program's output is. Colour alone would not have carried it: both sides are the same mono at the
+ * same weight, which is exactly how a transcript ends up reading as one wall of text.
+ */
 .msg.user {
   gap: 9px;
   color: var(--ink);
+  background: var(--sunk);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  padding: 7px 11px 8px 9px;
 }
 
 .msg.user::before {
   content: '❯';
   color: var(--accent);
   flex: none;
+}
+
+.msg.assistant {
+  gap: 9px;
+}
+
+/* Claude's own glyph, in the gutter, aligned with the `❯` of the block above it. */
+.msg.assistant::before {
+  content: '✳';
+  color: var(--accent);
+  flex: none;
+  /* Bigger and heavier than the surrounding text: at the body's 12.5px the glyph read as a speck of
+     punctuation rather than as the marker for the whole answer. */
+  font-size: 14px;
+  font-weight: 700;
+  /* The marker belongs to the first line of the answer, not to the middle of a paragraph that
+     wrapped — so it never moves, however long the answer is. */
+  align-self: flex-start;
 }
 
 .transcript,
@@ -1036,7 +1067,11 @@ details.grp .inner {
   color: var(--err);
 }
 
+/* A notice is neither side of the conversation — it is atlas talking (`/status`, a mode change).
+   The rail says so without it having to announce itself. */
 .notice {
+  border-left: 2px solid var(--hair);
+  padding-left: 11px;
   color: var(--muted);
   font-size: 12px;
   /* A notice can be a block of aligned facts (`/status`), so its newlines are load-bearing. */

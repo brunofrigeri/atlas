@@ -83,8 +83,9 @@ function Entry({ entry }: { entry: TranscriptEntry }): JSX.Element | null {
       )
 
     case 'assistant':
-      // The answer carries no name and no marker: in a terminal the unprefixed text is the
-      // program's own output, and that is exactly what this is.
+      // The answer is marked in the gutter rather than named. A label on every turn is noise in a
+      // long session, but *nothing* at all was worse: with both sides set in the same mono at the
+      // same weight, a transcript read as one undifferentiated wall of text.
       return (
         <div className="msg assistant">
           {/* Sanitised, raw HTML off (SPEC §2). The user's own text stays plain: it is what they
