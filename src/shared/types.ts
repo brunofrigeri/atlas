@@ -629,7 +629,14 @@ export type SessionState =
   | 'error'
   | 'closed'
 
-export type SessionTargetKind = 'worktree' | 'project'
+/**
+ * Where a session runs and what it is for.
+ *
+ * `catchup` is a project session with a job: it is given a briefing of every *other* session in the
+ * project on each turn, so it can be asked what happened while you were away. One per project, kept
+ * out of the ordinary session lists — it is not where work is done.
+ */
+export type SessionTargetKind = 'worktree' | 'project' | 'catchup'
 
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
 
@@ -733,6 +740,12 @@ export type TranscriptEntry =
     }
   | { kind: 'result'; seq: number; at: string; ok: boolean; text: string; costUsd: number }
   | { kind: 'notice'; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string }
+  /**
+   * `/clear`. Everything above it is out of the model's context from here on, so the transcript
+   * stops showing it — but the rows stay in the database and the screen can unfold them again. A
+   * cleared conversation is not a deleted one: the money was spent and the turn happened.
+   */
+  | { kind: 'cleared'; seq: number; at: string }
 
 /**
  * A transcript entry before it is written: same union, minus the two fields the store assigns.

@@ -10,7 +10,9 @@ import { reindexAllProjects } from './context-service'
 import { stopAllWatchers, watchAllProjects } from './context/watch'
 import { closeDb, DB_PATH, openDb } from './db'
 import type { PullRequestRecord } from '@shared/types'
+import { sessionLink } from '@shared/session-route'
 import { seedPullRequestsForSmoke, startPrPolling, stopPrPolling } from './pr-poller'
+import { catchUpSession } from './session-service'
 import { startReviewWatch } from './pr-review-service'
 import { appendTranscript, sweepLiveSessions, updateSession } from './store/sessions'
 import { writeLastSeen } from './today-service'
@@ -347,8 +349,11 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
     // Written from main, through the store, because no command can do it — and must not: a product
     // that can fabricate a transcript can lie about what a model said. Sending a real prompt is the
     // other way to get one, and the UI smoke must never spend money.
-    if (typeof result.sessionId === 'string') {
+    // Set when the smoke seeds the catch-up session, so the shots below can open it.
+    let catchUpId = ''
+    if (typeof result.sessionId === 'string' && typeof result.projectId === 'string') {
       const sessionId = result.sessionId as string
+      const projectId = result.projectId as string
       /*
        * Write *and announce* each row, exactly as `SessionRunner` does. Writing to the database
        * alone looked equivalent and is not: the screen learns about new entries from the event, and
@@ -383,6 +388,28 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       })
       seedEntry({ kind: 'user', text: 'Keep going, and check the venue join.' })
       updateSession(sessionId, { state: 'interrupted' })
+
+      /*
+       * The catch-up session, with one turn in it. The links are the point: they are built by the
+       * same `sessionLink` main uses to brief the session, so a shot that renders them proves the
+       * briefing's links and the router agree — and the click below proves they navigate rather
+       * than reloading the renderer.
+       */
+      const catchUp = catchUpSession(projectId)
+      catchUpId = catchUp.id
+      const seedCatchUp = (draft: Parameters<typeof appendTranscript>[1]) => {
+        const entry = appendTranscript(catchUp.id, draft)
+        bus.emit({ type: 'session.entry', sessionId: catchUp.id, entry })
+      }
+      seedCatchUp({ kind: 'user', text: 'What moved while I was away?' })
+      seedCatchUp({
+        kind: 'assistant',
+        text:
+          'Two things.\n\n' +
+          `1. [reading the repo](${sessionLink({ id: sessionId, projectId, ticketId: null })}) ` +
+          'stopped mid-answer — it was checking whether the adapter joins venues per page.\n' +
+          '2. Nothing else has run today.',
+      })
       writeLastSeen(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
     }
 
@@ -752,6 +779,63 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       )
       console.log('shot approval', JSON.stringify(asked))
       previous = await shoot(window, join(dir, 'approval.png'), previous)
+
+      /*
+       * The catch-up session: its links, and that clicking one *navigates* rather than reloading
+       * the renderer — which would drop every live session's stream on the way to a screen that was
+       * already mounted. The click is the test; the shot is so the links can be looked at.
+       */
+      const caught = await window.webContents.executeJavaScript(
+        `(async () => {
+           window.__atlasNavigate(${JSON.stringify(`/p/${result.projectId}/sessions?session=${catchUpId}`)});
+           await new Promise((r) => setTimeout(r, 900));
+           return {
+             links: [...document.querySelectorAll('.md .inlink')].map((a) => ({ text: a.innerText, href: a.getAttribute('href') })),
+             title: document.querySelector('.session-row .nm')?.innerText ?? null,
+           };
+         })()`,
+      )
+      console.log('shot catch-up', JSON.stringify(caught))
+      previous = await shoot(window, join(dir, 'catch-up.png'), previous)
+
+      const followed = await window.webContents.executeJavaScript(
+        `(async () => {
+           const before = location.hash;
+           const reloads = performance.getEntriesByType('navigation').length;
+           document.querySelector('.md .inlink')?.click();
+           await new Promise((r) => setTimeout(r, 900));
+           return {
+             before,
+             after: location.hash,
+             rows: document.querySelectorAll('.transcript .msg').length,
+             reloads: performance.getEntriesByType('navigation').length === reloads,
+           };
+         })()`,
+      )
+      console.log('probe link', JSON.stringify(followed))
+
+      /*
+       * `/clear`, run the way a person runs it. The shot is of the fold: the conversation above the
+       * line is gone from the screen and from the model, and one control brings the record back.
+       */
+      const cleared = await window.webContents.executeJavaScript(
+        `(async () => {
+           const id = new URLSearchParams(location.hash.split('?')[1] ?? '').get('session');
+           const before = document.querySelectorAll('.transcript .msg, .transcript .tool, .transcript .thought').length;
+           await window.atlas.invoke('sessions.send', { id, text: '/clear' });
+           await new Promise((r) => setTimeout(r, 1200));
+           const detail = await window.atlas.invoke('sessions.get', { id });
+           return {
+             before,
+             after: document.querySelectorAll('.transcript .msg, .transcript .tool, .transcript .thought').length,
+             fold: document.querySelector('.transcript .reveal')?.innerText ?? null,
+             rowsKept: detail.transcript.length,
+             sdkSessionId: detail.session.sdkSessionId,
+           };
+         })()`,
+      )
+      console.log('shot cleared', JSON.stringify(cleared))
+      previous = await shoot(window, join(dir, 'cleared.png'), previous)
     }
     app.exit(0)
   } catch (error) {

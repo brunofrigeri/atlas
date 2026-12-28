@@ -19,7 +19,19 @@ export type Db = Database.Database
  * Migrations are append-only. Each entry runs once, in order, inside a transaction, and the applied
  * count is stored in `user_version`. Never edit a shipped migration — add another.
  */
-const MIGRATIONS: Array<{ name: string; sql: string }> = [
+interface Migration {
+  name: string
+  sql: string
+  /**
+   * This migration rebuilds a table (SQLite cannot alter a CHECK constraint, so the table has to be
+   * recreated). It runs with foreign keys off and `legacy_alter_table` on — both set *outside* the
+   * transaction, because a PRAGMA inside one is silently a no-op, which is how the first attempt at
+   * `006` left every child table's REFERENCES pointing at a table it had just dropped.
+   */
+  rebuild?: boolean
+}
+
+const MIGRATIONS: Migration[] = [
   {
     name: '001_init',
     sql: `
@@ -281,6 +293,52 @@ const MIGRATIONS: Array<{ name: string; sql: string }> = [
       CREATE INDEX idx_pr_reviews_pr ON pr_reviews(project_id, number);
     `,
   },
+  {
+    name: '006_catchup_sessions',
+    rebuild: true,
+    /*
+     * A third kind of session: `catchup`, the per-project session that is briefed with every other
+     * session in its project (`catch-up.ts`).
+     *
+     * SQLite cannot alter a CHECK constraint, so the table is rebuilt — the documented twelve-step
+     * dance, minus the steps that do not apply here (no views, and the foreign keys that point *at*
+     * sessions are declared by the other tables, which this does not touch).
+     *
+     * `legacy_alter_table` is why the order below is safe: without it, renaming `sessions` would
+     * rewrite the REFERENCES clauses in `pr_reviews` and `session_events` to point at the renamed
+     * table, and dropping it afterwards would leave them pointing at nothing.
+     */
+    sql: `
+      ALTER TABLE sessions RENAME TO sessions_old;
+
+      CREATE TABLE sessions (
+        id               TEXT PRIMARY KEY,
+        project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        ticket_id        TEXT REFERENCES tickets(id) ON DELETE CASCADE,
+        target_kind      TEXT NOT NULL DEFAULT 'worktree'
+                           CHECK (target_kind IN ('worktree','project','catchup')),
+        title            TEXT,
+        sdk_session_id   TEXT,
+        cwd              TEXT NOT NULL,
+        model            TEXT,
+        role             TEXT,
+        permission_mode  TEXT NOT NULL DEFAULT 'default',
+        state            TEXT NOT NULL DEFAULT 'idle'
+                           CHECK (state IN ('idle','running','awaiting_permission','interrupted','error','closed')),
+        last_error       TEXT,
+        started_at       TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        ended_at         TEXT
+      );
+
+      INSERT INTO sessions SELECT * FROM sessions_old;
+
+      DROP TABLE sessions_old;
+
+      CREATE INDEX idx_sessions_project ON sessions(project_id, last_activity_at DESC);
+      CREATE INDEX idx_sessions_ticket ON sessions(ticket_id);
+    `,
+  },
 ]
 
 function applyMigrations(db: Db): number {
@@ -288,12 +346,34 @@ function applyMigrations(db: Db): number {
   for (let i = current; i < MIGRATIONS.length; i++) {
     const migration = MIGRATIONS[i]
     if (!migration) break
+
     const run = db.transaction(() => {
       db.exec(migration.sql)
+      if (migration.rebuild) {
+        // Inside the transaction, so a rebuild that orphaned a row rolls the whole thing back
+        // rather than leaving a database that opens and then fails on a join.
+        const broken = db.pragma('foreign_key_check') as unknown[]
+        if (broken.length > 0) {
+          throw new Error(`${migration.name} left ${broken.length} orphaned row(s) behind`)
+        }
+      }
       // pragma cannot be parameterised; i + 1 is a loop index, not input.
       db.pragma(`user_version = ${i + 1}`)
     })
-    run()
+
+    if (!migration.rebuild) {
+      run()
+      continue
+    }
+
+    db.pragma('foreign_keys = OFF')
+    db.pragma('legacy_alter_table = ON')
+    try {
+      run()
+    } finally {
+      db.pragma('legacy_alter_table = OFF')
+      db.pragma('foreign_keys = ON')
+    }
   }
   return db.pragma('user_version', { simple: true }) as number
 }

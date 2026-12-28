@@ -1,6 +1,8 @@
-import { useMemo, type JSX } from 'react'
+import { useMemo, useState, type JSX } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { sessionRoute } from '@shared/session-route'
 import type { SessionPlace } from '@shared/types'
+import { invoke } from '../bridge'
 import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usd } from '../format'
 import { SessionTitle } from '../components/SessionTitle'
@@ -18,6 +20,7 @@ export function Sessions(): JSX.Element {
   const { data: sessions, error } = useCommandQuery('sessions.all', undefined)
 
   const groups = useMemo(() => groupSessions(sessions ?? []), [sessions])
+  const { data: projects } = useCommandQuery('projects.list', undefined)
 
   return (
     <div className="page">
@@ -33,6 +36,10 @@ export function Sessions(): JSX.Element {
           No sessions yet. Open a project and start one — it costs nothing until you send something.
         </div>
       )}
+
+      {(projects ?? []).map((project) => (
+        <CatchUp key={project.id} projectId={project.id} name={project.name} />
+      ))}
 
       {groups.map((group) => (
         <section key={group.key} className="session-group">
@@ -102,12 +109,51 @@ function groupSessions(sessions: SessionPlace[]): (Group & { sessions: SessionPl
   return [...out.values()]
 }
 
-/** The route the hierarchy would have used to reach this session (see the router in `App.tsx`). */
-function chatRoute(session: SessionPlace): string {
-  const query = `?session=${session.id}`
-  if (session.ticketId && session.subProjectId) {
-    return `/p/${session.projectId}/s/${session.subProjectId}/t/${session.ticketId}${query}`
+/**
+ * The catch-up session for one project: the session you ask what happened in all the others.
+ *
+ * It is drawn above the groups and never inside them. It is a project session by shape, so it would
+ * otherwise sit at the top of its own project's list — and being the thing you open *to read the
+ * list* it is almost always the most recently active session there.
+ */
+function CatchUp({ projectId, name }: { projectId: string; name: string }): JSX.Element {
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function open(): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      // Create-or-return: the first click makes it, every click after opens the same one, so the
+      // history of what you have been told builds up in one place.
+      const session = await invoke('sessions.catchUp', { projectId })
+      navigate(sessionRoute({ ...session, subProjectId: null }))
+    } catch (caught) {
+      setError(errorMessage(caught))
+      setBusy(false)
+    }
   }
-  if (session.ticketId) return `/p/${session.projectId}/t/${session.ticketId}${query}`
-  return `/p/${session.projectId}/sessions${query}`
+
+  return (
+    <div className="catchup">
+      <button className="row r-catchup" disabled={busy} onClick={() => void open()}>
+        <span className="mark">✳</span>
+        <div>
+          <div className="nm">Catch up on {name}</div>
+          <div className="muted">
+            Ask what moved while you were away. It is briefed with every other session in the
+            project and links back to them.
+          </div>
+        </div>
+        <span className="go">›</span>
+      </button>
+      {error && <div className="errbox">{error}</div>}
+    </div>
+  )
+}
+
+/** The route the hierarchy would have used to reach this session (shared with main). */
+function chatRoute(session: SessionPlace): string {
+  return sessionRoute(session)
 }

@@ -29,14 +29,25 @@ export function Transcript({
   partial: string
 }): JSX.Element {
   const [shown, setShown] = useState(WINDOW)
+  const [unfolded, setUnfolded] = useState(false)
   // Reset when the conversation changes underneath — a different session must not inherit however
   // far back the last one had been unrolled.
   useEffect(() => {
     setShown(WINDOW)
+    setUnfolded(false)
   }, [entries[0]?.seq])
 
-  const hidden = Math.max(0, entries.length - shown)
-  const visible = hidden > 0 ? entries.slice(hidden) : entries
+  /*
+   * `/clear` draws a line: above it is a conversation the model can no longer see, so by default
+   * neither can the screen. The rows are still there — the turns happened and were paid for — and
+   * one click unfolds them.
+   */
+  const lastCleared = entries.findLastIndex((entry) => entry.kind === 'cleared')
+  const folded = unfolded || lastCleared < 0 ? 0 : lastCleared + 1
+  const live = folded > 0 ? entries.slice(folded) : entries
+
+  const hidden = Math.max(0, live.length - shown)
+  const visible = hidden > 0 ? live.slice(hidden) : live
 
   if (entries.length === 0 && !partial) {
     return (
@@ -50,6 +61,11 @@ export function Transcript({
 
   return (
     <div className="transcript">
+      {folded > 0 && (
+        <button className="linkish reveal" onClick={() => setUnfolded(true)}>
+          Show {folded} {folded === 1 ? 'entry' : 'entries'} from before /clear
+        </button>
+      )}
       {hidden > 0 && (
         <button className="linkish reveal" onClick={() => setShown((n) => n + WINDOW)}>
           Show {Math.min(hidden, WINDOW)} earlier {hidden === 1 ? 'entry' : 'entries'} ({hidden}{' '}
@@ -114,6 +130,14 @@ function Entry({ entry }: { entry: TranscriptEntry }): JSX.Element | null {
 
     case 'notice':
       return <div className={`notice ${entry.level}`}>{entry.text}</div>
+
+    case 'cleared':
+      // A rule, like the end of a turn — it is a boundary in the conversation, not a message in it.
+      return (
+        <div className="turn-end cleared">
+          <span>context cleared</span>
+        </div>
+      )
 
     default:
       return null

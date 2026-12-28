@@ -65,6 +65,20 @@ to assign — the text has to arrive as real input for the editor's handlers to 
 menu to open off the caret. What the menu lists is whatever the fixture and the engineer's own
 `~/.claude` actually have on disk, which is the point: atlas does not own that list.
 
+`approval.png`, `catch-up.png` and `cleared.png` cover the three things a screenshot is the only
+honest proof of, and none of them starts a subprocess:
+
+- the **approval card** is drawn from a `session.approval` bus event, the same path a real
+  `canUseTool` takes. A live one needs a subprocess, and the only run with one is the session smoke
+  below, which spends money — so the card had no screenshot at all until this.
+- the **catch-up session** is seeded with a turn that cites another session, with links built by the
+  same `sessionLink` main briefs it with. The run then *clicks* one and checks the hash moved and
+  the renderer did not reload (`probe link`): a cited link that reloads the app would drop every
+  live session's stream on its way to a screen that was already mounted.
+- **`/clear`** is run through `sessions.send`, like a person typing it, and the probe checks all
+  three halves: the rows vanish from the screen, they are still in the database behind the fold, and
+  `sdkSessionId` is null so the next turn cannot resume what was cleared.
+
 A real session, end to end — **this one spends real tokens** (about $0.40 on Opus, nearly all of it
 the first turn's cache write), which is why it is not part of `pnpm test`:
 

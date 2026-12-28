@@ -129,8 +129,26 @@ atlas never calls the model API itself.
   nothing inherits this machine's `claude` sign-in. Note `settingSources` lets a repo's own
   `.claude/settings.json` `env` block override what we pass — Claude Code's behaviour, not ours.
 - Resume by `sdkSessionId`. On boot, sweep `running|awaiting_permission` → `interrupted`; nothing auto-resumes.
-- `targetKind: 'worktree' | 'project'`. Project sessions default to **plan mode**.
+- `targetKind: 'worktree' | 'project' | 'catchup'`. Project sessions default to **plan mode**.
 - Cap live sessions at `maxLiveSessions` (8); refuse beyond with a clear error.
+- A session can be **named** at any time, and starts untitled: the first prompt is often a bad name
+  for what the session turns out to be about.
+- **Slash commands must do the job they name.** A command in the menu is either passed to the
+  subprocess, which owns it, or answered by atlas — and a command whose meaning is split between the
+  two is answered by atlas, whole. `/status` (the SDK withholds its TUI commands) and `/clear` (the
+  context is the subprocess, but the conversation on screen and the stored `sdkSessionId` are ours)
+  are atlas's; they shadow any SDK command of the same name so the menu never offers two.
+  `/clear` stops the subprocess, forgets `sdkSessionId` so the next turn cannot resume what was just
+  cleared, and writes a `cleared` row. **Transcript rows are never deleted** — the turns happened and
+  were paid for — the screen folds them away behind one control.
+- **Catch-up session**, one per project, `targetKind: 'catchup'`, create-or-return, plan mode, kept
+  out of every ordinary session list (it is how you *read* the list). Each of its turns is prefixed
+  with a generated briefing of every other session in the project — state, place, last activity,
+  turns, spend — because the subprocess cannot see atlas's database and "what happened while I was
+  away" has to be answered from the state now. The transcript records the question alone, not the
+  briefing. The briefing cites each session as a `#/p/…` link built by `shared/session-route.ts`,
+  the same module the session lists use, and the markdown renderer routes those links in-app rather
+  than reloading the renderer.
 
 ## 6. Worktrees
 

@@ -59,6 +59,7 @@ import { suggestFiles } from './file-suggest'
 import {
   closeSession,
   createSession,
+  catchUpSession,
   renameSession,
   getSessionDetail,
   interruptSession,
@@ -259,6 +260,7 @@ const handlers: Handlers = {
   'sessions.create': (input) => createSession(input),
   'sessions.all': () => listAllSessions(),
   'sessions.rename': ({ id, title }) => renameSession(id, title),
+  'sessions.catchUp': ({ projectId }) => catchUpSession(projectId),
   'sessions.get': ({ id }) => getSessionDetail(id),
   'sessions.send': ({ id, text }) => sendToSession(id, text),
   'sessions.interrupt': ({ id }) => interruptSession(id),

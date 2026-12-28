@@ -36,10 +36,16 @@ export function SessionTitle({
   async function commit(): Promise<void> {
     setEditing(false)
     if (draft.trim() === (title ?? '')) return
-    await invoke('sessions.rename', { id: sessionId, title: draft })
-    await client.invalidateQueries({ queryKey: ['sessions.list'] })
-    await client.invalidateQueries({ queryKey: ['sessions.all'] })
-    await client.invalidateQueries({ queryKey: ['sessions.get'] })
+    try {
+      await invoke('sessions.rename', { id: sessionId, title: draft })
+      await client.invalidateQueries({ queryKey: ['sessions.list'] })
+      await client.invalidateQueries({ queryKey: ['sessions.all'] })
+      await client.invalidateQueries({ queryKey: ['sessions.get'] })
+    } catch {
+      // Put the editor back with the name still in it, rather than closing over a rename that did
+      // not happen: an input that empties itself is indistinguishable from one that worked.
+      setEditing(true)
+    }
   }
 
   if (editing) {
@@ -65,7 +71,35 @@ export function SessionTitle({
 
   return (
     <span className={className} onDoubleClick={open}>
-      {title ?? <span className="muted">Untitled session</span>}{' '}
+      {title === null ? (
+        /*
+         * An untitled session's name is itself the control. The rename worked before this and was
+         * still unreachable: the pencil appeared only while the cursor was on the glyph, and a
+         * single click on the name selects the session instead — so the only way in was a
+         * double-click nothing advertised. There is nothing to lose by clicking a name that does
+         * not exist yet, so one click opens the editor.
+         */
+        <span
+          className="untitled"
+          title="Click to name this session"
+          role="button"
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation()
+            open()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.stopPropagation()
+              open()
+            }
+          }}
+        >
+          Untitled session
+        </span>
+      ) : (
+        title
+      )}{' '}
       <span
         className="pencil"
         title="Rename"

@@ -201,6 +201,8 @@ export interface Commands {
   'sessions.all': [void, SessionPlace[]]
   /** Give a session a name, or clear it back to untitled with an empty string. */
   'sessions.rename': [{ id: string; title: string }, SessionSummary]
+  /** The project's catch-up session, created on first ask. At most one per project. */
+  'sessions.catchUp': [{ projectId: string }, SessionSummary]
   'sessions.get': [{ id: string }, SessionDetail]
   /** Starts the subprocess if it is not already running, then queues the prompt. */
   'sessions.send': [{ id: string; text: string }, void]
@@ -352,6 +354,12 @@ export type AtlasEvent =
   | { type: 'session.delta'; sessionId: string; text: string }
   | { type: 'session.changed'; sessionId: string }
   | { type: 'session.approval'; sessionId: string; approval: PendingApproval }
+  /**
+   * An approval that nobody can answer any more, because the subprocess it was parked on is gone
+   * (`/clear`, a closed session, a crash). Without it the card sat there taking clicks that resolved
+   * nothing.
+   */
+  | { type: 'session.approvalGone'; sessionId: string; approvalId: string }
   | { type: 'session.usage'; sessionId: string; usage: SessionUsage }
   /** A context document was written or reindexed — the reader and the picker refetch. */
   | { type: 'context.changed'; projectId: string; docId: string }

@@ -38,6 +38,9 @@ export async function sessionCommands(
   const live = await runner?.supportedCommands()
   if (live) {
     return [...LOCAL_COMMANDS, ...live
+      // A name atlas answers itself wins. `/clear` exists on both sides, and the SDK's own row would
+      // otherwise sit in the menu promising behaviour this process has taken over (`LOCAL_COMMANDS`).
+      .filter((command) => !LOCAL_COMMANDS.some((local) => local.name === command.name))
       .map((command) => ({
         name: command.name,
         description: command.description,
@@ -52,9 +55,12 @@ export async function sessionCommands(
   }
 
   const project = requireProject(session.projectId)
-  return [...LOCAL_COMMANDS, ...slashCommands(project.root)].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  )
+  return [
+    ...LOCAL_COMMANDS,
+    ...slashCommands(project.root).filter(
+      (command) => !LOCAL_COMMANDS.some((local) => local.name === command.name),
+    ),
+  ].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export function slashCommands(projectRoot: string): SlashCommand[] {

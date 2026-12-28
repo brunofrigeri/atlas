@@ -112,6 +112,9 @@ export function useSessionEvents(): void {
         case 'session.approval':
           store.addApproval(event.approval)
           break
+        case 'session.approvalGone':
+          store.clearApproval(event.approvalId)
+          break
         default:
           break
       }

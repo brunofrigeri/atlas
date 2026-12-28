@@ -213,10 +213,16 @@ export class SessionRunner {
     return lines.join('\n')
   }
 
-  /** Queue a prompt. The generator may be parked waiting for exactly this. */
-  send(text: string): void {
+  /**
+   * Queue a prompt. The generator may be parked waiting for exactly this.
+   *
+   * `record` is what the transcript stores when that differs from what the model is sent — a
+   * catch-up session's prompt carries a generated briefing in front of the question, and a
+   * transcript that showed it would bury the one line the person actually typed.
+   */
+  send(text: string, options: { record?: string } = {}): void {
     const at = new Date().toISOString()
-    const entry = appendTranscript(this.sessionId, { kind: 'user', text })
+    const entry = appendTranscript(this.sessionId, { kind: 'user', text: options.record ?? text })
     bus.emit({ type: 'session.entry', sessionId: this.sessionId, entry })
 
     this.queue.push({
@@ -258,6 +264,13 @@ export class SessionRunner {
     this.abort.abort()
     for (const [, entry] of this.pending) {
       entry.resolve({ approvalId: '', decision: 'deny', message: 'the session was closed' })
+      // And tell the screen, or the card outlives the process it was waiting for and goes on
+      // offering buttons that answer nothing.
+      bus.emit({
+        type: 'session.approvalGone',
+        sessionId: this.sessionId,
+        approvalId: entry.approval.id,
+      })
     }
     this.pending.clear()
     await this.pump?.catch(() => undefined)

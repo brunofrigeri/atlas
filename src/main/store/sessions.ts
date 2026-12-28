@@ -266,11 +266,26 @@ export function listProjectSessions(projectId: string): Session[] {
   return (
     openDb()
       .prepare(
-        `SELECT * FROM sessions WHERE project_id = ? AND ticket_id IS NULL
-         ORDER BY last_activity_at DESC`,
+        // The catch-up session is deliberately not in this list. It is a project session by shape,
+        // but it is not somewhere work happens, and it would sit at the top of every list it
+        // appeared in — it is the most recently active session almost by definition.
+        `SELECT * FROM sessions
+          WHERE project_id = ? AND ticket_id IS NULL AND target_kind != 'catchup'
+          ORDER BY last_activity_at DESC`,
       )
       .all(projectId) as SessionRow[]
   ).map(toSession)
+}
+
+/** The project's catch-up session, if it has one. At most one exists (`catchUpSession`). */
+export function getCatchUpSession(projectId: string): Session | null {
+  const row = openDb()
+    .prepare(
+      `SELECT * FROM sessions WHERE project_id = ? AND target_kind = 'catchup'
+        ORDER BY started_at ASC LIMIT 1`,
+    )
+    .get(projectId) as SessionRow | undefined
+  return row ? toSession(row) : null
 }
 
 export function listLiveSessions(): Session[] {

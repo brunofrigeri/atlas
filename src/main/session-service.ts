@@ -1,6 +1,7 @@
 import type { SessionDetail, SessionSummary } from '@shared/types'
 import { describeAuth, resolveSessionEnv } from './agent/credentials'
 import { bus } from './bus'
+import { catchUpBriefing } from './catch-up'
 import { isLocalCommand, runLocalCommand } from './session-status'
 import {
   allPendingApprovals,
@@ -13,6 +14,7 @@ import { readConfig } from './project-config'
 import { requireProject } from './store/projects'
 import {
   deleteSession as deleteSessionRow,
+  getCatchUpSession,
   insertSession,
   listProjectSessions,
   listSessionsForTicket,
@@ -156,8 +158,43 @@ export async function sendToSession(id: string, text: string): Promise<void> {
     return
   }
 
+  const session = requireSession(id)
+  // The briefing goes in front of the question rather than into the session's context once, because
+  // "what happened while I was away" has to be answered from the state *now*, not from the state
+  // when the session was opened. The transcript stores the question alone — see `SessionRunner`.
+  const prompt =
+    session.targetKind === 'catchup'
+      ? `${catchUpBriefing(session.projectId, id)}\n\n${trimmed}`
+      : trimmed
+
   const runner = getRunner(id) ?? (await startRunner(id))
-  runner.send(trimmed)
+  runner.send(prompt, { record: trimmed })
+}
+
+/**
+ * The project's catch-up session: the one you ask what happened everywhere else.
+ *
+ * Create-or-return, because it is a place rather than a thing you start: a second one would be a
+ * second answer to the same question, with half the history.
+ */
+export function catchUpSession(projectId: string): SessionSummary {
+  const existing = getCatchUpSession(projectId)
+  if (existing) return summarise(existing, pendingCount(existing.id))
+
+  const project = requireProject(projectId)
+  const session = insertSession({
+    projectId: project.id,
+    ticketId: null,
+    targetKind: 'catchup',
+    cwd: project.root,
+    title: 'Catch-up',
+    model: null,
+    role: null,
+    // It reads and reports. Plan mode is not a safety belt here so much as a statement of the job:
+    // nothing about catching up should be editing the repository.
+    permissionMode: 'plan',
+  })
+  return summarise(session, 0)
 }
 
 export async function interruptSession(id: string): Promise<void> {
