@@ -1,4 +1,4 @@
-import type { SessionPlace } from '@shared/types'
+import type { SessionPlace } from './types'
 
 /**
  * Sessions, sectioned by the work they belong to: project → ticket → the sessions on that ticket.

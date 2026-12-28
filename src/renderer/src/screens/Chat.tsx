@@ -11,7 +11,7 @@ import { SessionTitle } from '../components/SessionTitle'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usageSummary, usd } from '../format'
-import { flatten, groupSessions, type ProjectGroup } from '../session-groups'
+import { flatten, groupSessions, type ProjectGroup } from '@shared/session-groups'
 import { useSessionStream, useStreamStore } from '../session-stream'
 
 /**
@@ -132,6 +132,8 @@ function SessionList({
    * a default that is not the stored one and then writes it back.
    */
   const [mode, setMode] = useState<PermissionMode | ''>('')
+  /** How many existing sessions the last change reached, so the picker can say what it did. */
+  const [applied, setApplied] = useState<number | null>(null)
   useEffect(() => {
     invoke('settings.get', { key: SETTING_KEYS.defaultMode })
       .then((stored) => setMode(readPermissionMode(stored) ?? ''))
@@ -173,17 +175,21 @@ function SessionList({
 
       {/* Properties of the session being started, so they live next to New. */}
       <label className="field role">
-        <span>Mode</span>
+        <span>Mode {applied !== null && <span className="muted">· {applied} updated</span>}</span>
         <select
           value={mode}
           onChange={(e) => {
             const next = readPermissionMode(e.target.value)
             setMode(next ?? '')
-            // Stored immediately: this picker *is* the default, not a choice for the next click.
-            void invoke('settings.set', {
-              key: SETTING_KEYS.defaultMode,
-              value: next ?? '',
-            })
+            setApplied(null)
+            /*
+             * Stored *and* applied to every session that is already open. Storing it for new
+             * sessions only is not what picking a default means: every session you had kept the
+             * mode it was created in, so the setting changed nothing you could see.
+             */
+            void invoke('sessions.setDefaultMode', { mode: next ?? '' })
+              .then(setApplied)
+              .catch(() => setApplied(null))
           }}
         >
           {/* Short enough not to truncate in a 260px sidebar — the long version was cut mid-word. */}

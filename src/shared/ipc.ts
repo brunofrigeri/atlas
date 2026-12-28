@@ -204,6 +204,8 @@ export interface Commands {
   'sessions.rename': [{ id: string; title: string }, SessionSummary]
   /** The project's catch-up session, created on first ask. At most one per project. */
   'sessions.catchUp': [{ projectId: string }, SessionSummary]
+  /** Store the default mode and apply it to every session. Returns how many changed. */
+  'sessions.setDefaultMode': [{ mode: PermissionMode | '' }, number]
   'sessions.get': [{ id: string }, SessionDetail]
   /** Starts the subprocess if it is not already running, then queues the prompt. */
   'sessions.send': [{ id: string; text: string }, void]

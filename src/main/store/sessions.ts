@@ -301,6 +301,15 @@ export function listProjectSessions(projectId: string): Session[] {
   ).map(toSession)
 }
 
+/** Every session, oldest activity last. Used where a setting has to reach all of them. */
+export function listEverySession(): Session[] {
+  return (
+    openDb()
+      .prepare('SELECT * FROM sessions ORDER BY last_activity_at DESC')
+      .all() as SessionRow[]
+  ).map(toSession)
+}
+
 /**
  * Sessions that belong to no ticket and could: the backfill's input.
  *

@@ -115,6 +115,16 @@ atlas never calls the model API itself.
   so the repo's CLAUDE.md / agents / skills / hooks load.
 - `agent` option = the role picker. `model` per sub-ticket, defaulting per project.
 - `canUseTool` → UI approval, may stay pending indefinitely.
+- **atlas is the permission authority, so atlas honours the mode.** Supplying `canUseTool` means the
+  SDK asks about every tool call whatever `permissionMode` says — Claude Code's modes stop *it*
+  prompting, not us. `shared/permission.ts` decides: `bypassPermissions` runs everything,
+  `acceptEdits` runs edits only, `default` and `plan` ask. Read per call, so switching the mode
+  takes effect on the next tool. `AskUserQuestion` is never auto-allowed in any mode: it is not a
+  permission, and "allowing" it without an answer hands the model an empty one.
+- The **default mode** is a stored setting (`sessions.defaultMode`), applied to new sessions *and* to
+  every existing one when it changes — live sessions through the runner, idle ones recorded for
+  their next start. A default that only reached sessions not created yet changed nothing the person
+  could see.
 - `includePartialMessages` for streaming deltas.
 - `env` per project, merged over `process.env` (**the SDK replaces env — must spread**).
 - **Credentials are per project, through that `env`.** A session is a `claude` subprocess, so "a

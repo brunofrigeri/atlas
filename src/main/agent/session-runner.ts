@@ -30,6 +30,7 @@ import {
 import { SessionContext } from '../context/session-context'
 import { contextServer } from '../context/tools'
 import { describeAuth, resolveSessionEnv } from './credentials'
+import { allowsWithoutAsking } from '@shared/permission'
 import { clipResult, questionsOf, summariseTool } from './tool-summary'
 
 /**
@@ -286,6 +287,20 @@ export class SessionRunner {
     input: Record<string, unknown>,
   ): Promise<{ behavior: 'allow'; updatedInput?: Record<string, unknown> } | { behavior: 'deny'; message: string }> {
     const session = requireSession(this.sessionId)
+
+    /*
+     * The mode decides, before anything is drawn. Claude Code's own modes only stop *it* prompting:
+     * a host that supplies `canUseTool` is asked about every tool call whatever the mode is, so
+     * without this a session in `bypassPermissions` stopped at a card for every single tool — the
+     * subprocess had stopped asking and atlas had started.
+     *
+     * Read per call, not captured at start, so switching the mode in the header takes effect on the
+     * next tool rather than the next session.
+     */
+    if (allowsWithoutAsking(session.permissionMode, toolName)) {
+      return Promise.resolve({ behavior: 'allow' as const })
+    }
+
     const approval: PendingApproval = {
       id: randomUUID(),
       sessionId: this.sessionId,

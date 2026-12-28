@@ -16,11 +16,12 @@ import {
 import { readConfig } from './project-config'
 import { readPermissionMode, SETTING_KEYS } from '@shared/settings'
 import { requireProject } from './store/projects'
-import { getSetting } from './store/settings'
+import { getSetting, setSetting } from './store/settings'
 import {
   deleteSession as deleteSessionRow,
   getCatchUpSession,
   insertSession,
+  listEverySession,
   listUnlinkedSessions,
   listProjectSessions,
   listSessionsForTicket,
@@ -190,6 +191,36 @@ async function adoptTicket(projectId: string, root: string, key: string) {
  * With nothing stored: a sub-ticket session asks, and a project session plans, because it has no
  * branch of its own and nothing it does lands anywhere a worktree would have caught (SPEC §5).
  */
+/**
+ * Set the default, and bring every existing session with it.
+ *
+ * Storing it for *new* sessions only was not what "make bypass the default" means: every session
+ * already open kept the mode it was created in, so the setting changed nothing anyone could see and
+ * the fix looked like it had not worked. A live session is switched through its runner, which is
+ * what the SDK's own `setPermissionMode` is for; one that is not running has it recorded for its
+ * next start.
+ *
+ * Returns how many sessions changed, so the UI can say what just happened rather than leaving the
+ * person to check each one.
+ */
+export async function setDefaultPermissionMode(mode: PermissionMode | ''): Promise<number> {
+  setSetting(SETTING_KEYS.defaultMode, mode)
+  if (!mode) return 0
+
+  let applied = 0
+  for (const session of listEverySession()) {
+    if (session.permissionMode === mode) continue
+    const runner = getRunner(session.id)
+    if (runner) await runner.setPermissionMode(mode)
+    else {
+      updateSession(session.id, { permissionMode: mode })
+      bus.emit({ type: 'session.changed', sessionId: session.id })
+    }
+    applied += 1
+  }
+  return applied
+}
+
 export function defaultPermissionMode(hasTicket: boolean): PermissionMode {
   return (
     readPermissionMode(getSetting(SETTING_KEYS.defaultMode)) ?? (hasTicket ? 'default' : 'plan')

@@ -4,7 +4,7 @@ import { sessionRoute } from '@shared/session-route'
 import type { SessionPlace } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage, useCommandQuery } from '../data'
-import { groupSessions } from '../session-groups'
+import { groupSessions } from '@shared/session-groups'
 import { ago, usageSummary } from '../format'
 import { SessionTitle } from '../components/SessionTitle'
 

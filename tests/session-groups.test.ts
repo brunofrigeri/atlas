@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionPlace } from '../src/shared/types'
-import { flatten, groupSessions } from '../src/renderer/src/session-groups'
+import { flatten, groupSessions } from '../src/shared/session-groups'
 
 /**
  * The one grouping behind both the Chat screen and the chat sidebar. Pure, so the shape of the
@@ -29,6 +29,7 @@ function place(over: Partial<SessionPlace> & { id: string }): SessionPlace {
       cacheWriteTokens: 0,
       cacheReadTokens: 0,
       totalCostUsd: 0,
+      sessionCount: 1,
       numTurns: 0,
       lastContextTokens: 0,
     },
