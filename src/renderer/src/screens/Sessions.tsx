@@ -4,6 +4,7 @@ import { sessionRoute } from '@shared/session-route'
 import type { SessionPlace } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage, useCommandQuery } from '../data'
+import { groupSessions } from '../session-groups'
 import { ago, usageSummary } from '../format'
 import { SessionTitle } from '../components/SessionTitle'
 
@@ -41,15 +42,16 @@ export function Sessions(): JSX.Element {
         <CatchUp key={project.id} projectId={project.id} name={project.name} />
       ))}
 
-      {groups.map((group) => (
-        <section key={group.key} className="session-group">
-          <div className="group-head">
-            <span className="nm">{group.project}</span>
-            {group.where && <span className="muted"> › {group.where}</span>}
-            <span className="spacer" />
-            <span className="muted">{group.sessions.length}</span>
-          </div>
-          {group.sessions.map((session) => (
+      {groups.map((project) =>
+        project.tickets.map((ticket) => (
+          <section key={`${project.projectId}/${ticket.ticketId}`} className="session-group">
+            <div className="group-head">
+              <span className="nm">{project.projectName}</span>
+              <span className="muted"> › {ticket.label}</span>
+              <span className="spacer" />
+              <span className="muted">{ticket.sessions.length}</span>
+            </div>
+            {ticket.sessions.map((session) => (
             <div
               key={session.id}
               className="row r-session"
@@ -73,36 +75,12 @@ export function Sessions(): JSX.Element {
                 {usageSummary(session.usage)}
               </div>
             </div>
-          ))}
-        </section>
-      ))}
+            ))}
+          </section>
+        )),
+      )}
     </div>
   )
-}
-
-interface Group {
-  key: string
-  project: string
-  /** The sub-project and sub-ticket, when the session has them. */
-  where: string
-}
-
-/**
- * Group by place, keeping the newest-first order `sessions.all` returns: a group appears where its
- * most recent session does, so the places you are working in float to the top on their own.
- */
-function groupSessions(sessions: SessionPlace[]): (Group & { sessions: SessionPlace[] })[] {
-  const out = new Map<string, Group & { sessions: SessionPlace[] }>()
-  for (const session of sessions) {
-    const key = `${session.projectId}/${session.subProjectId ?? ''}/${session.ticketId ?? ''}`
-    const where = [session.subProjectTitle, session.ticketTitle ?? session.ticketKey]
-      .filter(Boolean)
-      .join(' › ')
-    const group = out.get(key)
-    if (group) group.sessions.push(session)
-    else out.set(key, { key, project: session.projectName, where, sessions: [session] })
-  }
-  return [...out.values()]
 }
 
 /**

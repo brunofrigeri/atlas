@@ -2130,3 +2130,43 @@ details.grp .inner {
   background: var(--sunk);
   box-shadow: inset 2px 0 0 var(--accent);
 }
+
+/* ---- The sidebar tree: project › ticket › sessions ---- */
+
+.tree-project + .tree-project {
+  margin-top: 14px;
+}
+
+.tree-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 8px 9px 4px;
+}
+
+.tree-ticket {
+  /* The rail is what makes a ticket's sessions read as *its* sessions, which matters as soon as a
+     ticket has more than one. */
+  border-left: 1px solid var(--hair);
+  margin-left: 9px;
+  padding-left: 5px;
+}
+
+.tree-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 5px 4px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-ticket .session-row {
+  padding-left: 18px;
+}
+
+.tree-ticket .session-row > .dot {
+  left: 7px;
+}

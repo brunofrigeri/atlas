@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { sessionRoute } from '@shared/session-route'
 import { readPermissionMode, SETTING_KEYS } from '@shared/settings'
-import type { PermissionMode, SessionSummary } from '@shared/types'
+import type { PermissionMode, SessionPlace, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { Composer } from '../components/Composer'
@@ -10,6 +11,7 @@ import { SessionTitle } from '../components/SessionTitle'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usageSummary, usd } from '../format'
+import { flatten, groupSessions, type ProjectGroup } from '../session-groups'
 import { useSessionStream, useStreamStore } from '../session-stream'
 
 /**
@@ -22,34 +24,64 @@ import { useSessionStream, useStreamStore } from '../session-stream'
 export function Chat(): JSX.Element {
   const { projectId = '', ticketId } = useParams()
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const selected = params.get('session') ?? ''
 
-  const sessions = useCommandQuery('sessions.list', {
-    projectId,
-    ticketId: ticketId ?? null,
-  })
+  /*
+   * Every session, not just this ticket's.
+   *
+   * The sidebar used to query `sessions.list` for the open session's own project and ticket, which
+   * — once sessions were attached to their tickets — listed exactly one row and left no way to
+   * reach any other session without going back out to the Chat screen. A ticket holds several
+   * sessions and a project holds several tickets, so the sidebar is that whole tree.
+   */
+  const all = useCommandQuery('sessions.all', undefined)
+  const groups = useMemo(() => groupSessions(all.data ?? []), [all.data])
+  const here = useMemo(
+    () => flatten(groups).filter((session) => session.projectId === projectId),
+    [groups, projectId],
+  )
 
-  // Pick the most recent session when the screen opens with none chosen. Starting one instead would
-  // spend money for walking past a screen.
+  /**
+   * Opening a session means going to *its* route, not just swapping the query string: another
+   * ticket's session lives under another path, and leaving the path behind would leave the screen
+   * claiming to be somewhere it is not — and `New` would then create its session there.
+   */
+  const open = useCallback(
+    (session: SessionPlace) => {
+      if (session.projectId === projectId && (session.ticketId ?? null) === (ticketId ?? null)) {
+        setParams({ session: session.id })
+        return
+      }
+      navigate(sessionRoute(session))
+    },
+    [navigate, projectId, setParams, ticketId],
+  )
+
+  // Pick the most recent session of the ticket this screen is on when it opens with none chosen.
+  // Starting one instead would spend money for walking past a screen.
   useEffect(() => {
-    const first = sessions.data?.[0]
-    if (!selected && first) setParams({ session: first.id }, { replace: true })
-  }, [sessions.data, selected, setParams])
+    if (selected) return
+    const first = (all.data ?? []).find(
+      (session) =>
+        session.projectId === projectId && (session.ticketId ?? null) === (ticketId ?? null),
+    )
+    if (first) setParams({ session: first.id }, { replace: true })
+  }, [all.data, projectId, selected, setParams, ticketId])
 
-  // ⌘1…⌘9 switch between this screen's sessions, in the order the sidebar lists them. Nine is not
-  // a limit anyone will reach — `MAX_LIVE_SESSIONS` is eight.
+  // ⌘1…⌘9 switch between this project's sessions, in the order the sidebar draws them.
   useEffect(() => {
     // `KeyboardEvent` here is React's — the DOM one has to be named explicitly.
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!event.metaKey || event.key < '1' || event.key > '9') return
-      const target = sessions.data?.[Number(event.key) - 1]
+      const target = here[Number(event.key) - 1]
       if (!target) return
       event.preventDefault()
-      setParams({ session: target.id })
+      open(target)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sessions.data, setParams])
+  }, [here, open])
 
   return (
     <div className="chat">
@@ -57,9 +89,9 @@ export function Chat(): JSX.Element {
         <SessionList
           projectId={projectId}
           ticketId={ticketId ?? null}
-          sessions={sessions.data ?? []}
+          groups={groups}
           selected={selected}
-          onSelect={(id) => setParams({ session: id })}
+          onOpen={open}
         />
       </aside>
       {selected ? (
@@ -78,17 +110,18 @@ export function Chat(): JSX.Element {
 function SessionList({
   projectId,
   ticketId,
-  sessions,
+  groups,
   selected,
-  onSelect,
+  onOpen,
 }: {
   projectId: string
   ticketId: string | null
-  sessions: SessionSummary[]
+  groups: ProjectGroup[]
   selected: string
-  onSelect: (id: string) => void
+  onOpen: (session: SessionPlace) => void
 }): JSX.Element {
   const client = useQueryClient()
+  const [, setParams] = useSearchParams()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const roles = useCommandQuery('sessions.roles', { projectId })
@@ -118,7 +151,9 @@ function SessionList({
         ...(mode ? { permissionMode: mode } : {}),
       })
       await client.invalidateQueries({ queryKey: ['sessions.list'] })
-      onSelect(created.id)
+      await client.invalidateQueries({ queryKey: ['sessions.all'] })
+      // Created here, so it belongs to this screen's project and ticket — no navigation needed.
+      setParams({ session: created.id })
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -175,29 +210,49 @@ function SessionList({
 
       {error && <div className="errbox">{error}</div>}
 
+      {/*
+        * The whole tree: every project, every ticket under it, every session on that ticket. The
+        * project you are in comes first whatever its last activity says — you are looking at it.
+        */}
       <div className="session-rows">
-        {sessions.map((session) => (
-          <div
-            key={session.id}
-            className={session.id === selected ? 'session-row on' : 'session-row'}
-            onClick={() => onSelect(session.id)}
-            onKeyDown={(e) => e.key === 'Enter' && onSelect(session.id)}
-            role="button"
-            tabIndex={0}
-          >
-            <span className={stateDot(session)} />
-            <span className="nm">
-              <SessionTitle sessionId={session.id} title={session.title} />
-              {session.ticketId === null && <span className="tag"> No ticket</span>}
-            </span>
-            {/* One meta line, not three: in a 260px sidebar the when and the cost belong together,
-                and a row that is two lines tall can say both without wrapping. */}
-            <span className="muted mono">
-              {ago(session.lastActivityAt)} · {usageSummary(session.usage)}
-            </span>
-          </div>
-        ))}
-        {sessions.length === 0 && <div className="muted">none yet</div>}
+        {[...groups]
+          .sort((a, b) => Number(b.projectId === projectId) - Number(a.projectId === projectId))
+          .map((project) => (
+            <section key={project.projectId} className="tree-project">
+              <div className="tree-head">{project.projectName}</div>
+              {project.tickets.map((ticket) => (
+                <div key={ticket.ticketId || 'none'} className="tree-ticket">
+                  <div className="tree-sub">
+                    {ticket.label}
+                    {ticket.sessions.length > 1 && (
+                      <span className="muted"> · {ticket.sessions.length}</span>
+                    )}
+                  </div>
+                  {ticket.sessions.map((session) => (
+                    <div
+                      key={session.id}
+                      className={session.id === selected ? 'session-row on' : 'session-row'}
+                      onClick={() => onOpen(session)}
+                      onKeyDown={(e) => e.key === 'Enter' && onOpen(session)}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <span className={stateDot(session)} />
+                      <span className="nm">
+                        <SessionTitle sessionId={session.id} title={session.title} />
+                      </span>
+                      {/* One meta line, not three: in a 260px sidebar the when and the cost belong
+                          together, and a two-line row can say both without wrapping. */}
+                      <span className="muted mono">
+                        {ago(session.lastActivityAt)} · {usageSummary(session.usage)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </section>
+          ))}
+        {groups.length === 0 && <div className="muted">none yet</div>}
       </div>
     </>
   )
