@@ -17,7 +17,12 @@ process.env.ATLAS_HOME = home
 
 const store = await import('../src/main/store/sessions')
 const { addProject } = await import('../src/main/project-service')
-const { createSession, catchUpSession } = await import('../src/main/session-service')
+const { createSession, catchUpSession, defaultPermissionMode, sendToSession } = await import(
+  '../src/main/session-service'
+)
+const { setSetting } = await import('../src/main/store/settings')
+const { SETTING_KEYS } = await import('../src/shared/settings')
+const { getTicketByKey } = await import('../src/main/store/tickets')
 const { isLocalCommand, runLocalCommand, LOCAL_COMMANDS } = await import(
   '../src/main/session-status'
 )
@@ -95,6 +100,69 @@ describe('the catch-up session', () => {
   it('says so plainly when there is nothing to catch up on', async () => {
     const other = (await addProject({ root: freshRepo() })).id
     expect(catchUpBriefing(other, catchUpSession(other).id)).toContain('nothing to catch up on')
+  })
+})
+
+describe('the default permission mode', () => {
+  it('falls back to atlas’s own when nothing is stored', () => {
+    expect(defaultPermissionMode(true)).toBe('default')
+    expect(defaultPermissionMode(false)).toBe('plan')
+  })
+
+  it('is whatever was stored, for every path that creates a session', () => {
+    setSetting(SETTING_KEYS.defaultMode, 'bypassPermissions')
+    expect(defaultPermissionMode(false)).toBe('bypassPermissions')
+    // The point of resolving it in main: the sidebar, the palette and a review all land here.
+    expect(createSession({ projectId }).permissionMode).toBe('bypassPermissions')
+    // An explicit choice still wins over the default.
+    expect(createSession({ projectId, permissionMode: 'plan' }).permissionMode).toBe('plan')
+  })
+
+  it('ignores a stored value that is not a mode, rather than passing it to the SDK', () => {
+    setSetting(SETTING_KEYS.defaultMode, 'something-else')
+    expect(defaultPermissionMode(false)).toBe('plan')
+    setSetting(SETTING_KEYS.defaultMode, '')
+    expect(defaultPermissionMode(true)).toBe('default')
+  })
+})
+
+describe('a session that turns out to be about a ticket', () => {
+  it('adopts the ticket its first prompt names, without moving the session', async () => {
+    const session = createSession({ projectId })
+    expect(session.ticketId).toBeNull()
+
+    await sendToSession(session.id, '/work SCHED-4717')
+
+    const linked = store.requireSession(session.id)
+    const ticket = getTicketByKey(projectId, 'SCHED-4717')
+    expect(ticket).not.toBeNull()
+    expect(linked.ticketId).toBe(ticket?.id)
+    // Named after the ticket, since it had no name of its own.
+    expect(linked.title).toBe('SCHED-4717')
+    // Still running where it was started: claiming a worktree it is not in is a lie the worktree
+    // gate would then act on.
+    expect(linked.targetKind).toBe('project')
+    expect(linked.cwd).toBe(session.cwd)
+  })
+
+  it('attaches to a ticket atlas already knows, rather than making a second one', async () => {
+    const first = createSession({ projectId })
+    await sendToSession(first.id, 'SCHED-9001 start here')
+    const ticket = getTicketByKey(projectId, 'SCHED-9001')
+
+    const second = createSession({ projectId, title: 'named by hand' })
+    await sendToSession(second.id, '/work SCHED-9001')
+
+    const linked = store.requireSession(second.id)
+    expect(linked.ticketId).toBe(ticket?.id)
+    // A session someone took the trouble to name is not renamed from under them.
+    expect(linked.title).toBe('named by hand')
+  })
+
+  it('leaves a session alone when the key is only mentioned in passing', async () => {
+    const session = createSession({ projectId })
+    await sendToSession(session.id, 'this is the same bug as SCHED-1200')
+    expect(store.requireSession(session.id).ticketId).toBeNull()
   })
 })
 

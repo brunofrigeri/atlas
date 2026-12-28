@@ -2092,3 +2092,41 @@ details.grp .inner {
   font-size: 14px;
   align-self: start;
 }
+
+/* One question at a time: the tabs say how many there are and which are answered. */
+.approval .steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.approval .step {
+  font-size: 11.5px;
+  color: var(--muted);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+
+.approval .step.done {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.approval .step.on {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: var(--sunk);
+}
+
+/*
+ * Where the keyboard is, as distinct from what is chosen: one is "this is the row the arrows are
+ * on", the other is "this is my answer", and a card that drew them the same way made ↑↓ look like
+ * it was answering.
+ */
+.approval .opt.at {
+  background: var(--sunk);
+  box-shadow: inset 2px 0 0 var(--accent);
+}

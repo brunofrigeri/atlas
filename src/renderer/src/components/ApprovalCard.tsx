@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { composeAnswer, nextSelection } from '@shared/ask-answer'
 import type { ApprovalAnswer, ApprovalQuestion, PendingApproval } from '@shared/types'
 import { invoke } from '../bridge'
@@ -21,9 +21,21 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }): JSX.E
   // question was dismissed — which is what the first real session reported.
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
+  const otherField = useRef<HTMLInputElement>(null)
 
   const questions = approval.questions ?? []
   const isQuestion = questions.length > 0
+  /*
+   * One question at a time, with ← → to move between them.
+   *
+   * Stacked, three questions were a wall of twelve options where the only way to tell which block
+   * you were in was to read them — and nothing about a stack says that answering the first does not
+   * submit. One at a time matches how the terminal asks, and it leaves room for the keys.
+   */
+  const [at, setAt] = useState(0)
+  const current = questions[Math.min(at, questions.length - 1)]
+  /** Which option the keyboard is on, within the current question. */
+  const [cursor, setCursor] = useState(0)
 
   /** What this question will send: the chosen labels, plus whatever was typed into Other. */
   const answerFor = (q: ApprovalQuestion): string =>
@@ -42,6 +54,62 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }): JSX.E
     // would be two answers to a question that takes one.
     if (!q.multiSelect) setTyped((prev) => ({ ...prev, [q.question]: '' }))
   }
+
+  /*
+   * The keys, while a question is up: ← → between questions, ↑ ↓ through the options, Enter to take
+   * the one under the cursor (and, on the last question, to send once everything is answered).
+   *
+   * On the window rather than on the card, because the card is not what has focus — the composer
+   * usually does, and a question you have to click before you can answer with the keyboard is a
+   * question you may as well answer with the mouse. Anything typed into a field is left alone: the
+   * arrows belong to the caret there, which is what the Other row needs.
+   */
+  useEffect(() => {
+    if (!isQuestion || !current) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const editable =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable === true
+      if (editable || event.metaKey || event.ctrlKey || event.altKey) return
+
+      const options = current.options.length + 1 // + the Other row
+      switch (event.key) {
+        case 'ArrowLeft':
+          if (at === 0) return
+          event.preventDefault()
+          setAt(at - 1)
+          setCursor(0)
+          return
+        case 'ArrowRight':
+          if (at >= questions.length - 1) return
+          event.preventDefault()
+          setAt(at + 1)
+          setCursor(0)
+          return
+        case 'ArrowDown':
+          event.preventDefault()
+          setCursor((c) => (c + 1) % options)
+          return
+        case 'ArrowUp':
+          event.preventDefault()
+          setCursor((c) => (c - 1 + options) % options)
+          return
+        case 'Enter': {
+          event.preventDefault()
+          const option = current.options[cursor]
+          if (option) choose(current, option.label)
+          else otherField.current?.focus()
+          return
+        }
+        default:
+          return
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   async function answer(decision: 'allow' | 'deny'): Promise<void> {
     setBusy(true)
@@ -67,33 +135,75 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }): JSX.E
     <div className="approval">
       {isQuestion ? (
         <>
-          {questions.map((q) => (
+          {questions.length > 1 && (
+            <div className="steps">
+              {questions.map((q, index) => (
+                <button
+                  key={q.question}
+                  className={
+                    index === at ? 'step on' : answerFor(q) !== '' ? 'step done' : 'step'
+                  }
+                  title={q.question}
+                  onClick={() => setAt(index)}
+                >
+                  {q.header || String(index + 1)}
+                </button>
+              ))}
+              <span className="spacer" />
+              <span className="muted hint">
+                {at + 1} of {questions.length} · ←→ to move
+              </span>
+            </div>
+          )}
+
+          {current && (
             <Question
-              key={q.question}
-              question={q}
-              picked={picked[q.question] ?? []}
-              typed={typed[q.question] ?? ''}
-              onPick={(label) => choose(q, label)}
+              key={current.question}
+              question={current}
+              picked={picked[current.question] ?? []}
+              typed={typed[current.question] ?? ''}
+              cursor={cursor}
+              otherRef={otherField}
+              onPick={(label) => choose(current, label)}
               onType={(text) => {
-                setTyped((prev) => ({ ...prev, [q.question]: text }))
+                setTyped((prev) => ({ ...prev, [current.question]: text }))
                 // Typing an answer of your own replaces the listed one you had highlighted, for the
                 // same reason picking an option clears the text.
-                if (!q.multiSelect && text !== '')
-                  setPicked((prev) => ({ ...prev, [q.question]: [] }))
+                if (!current.multiSelect && text !== '')
+                  setPicked((prev) => ({ ...prev, [current.question]: [] }))
               }}
             />
-          ))}
+          )}
+
           <div className="acts">
-            <button
-              className="btn primary"
-              disabled={busy || !answered}
-              onClick={() => void answer('allow')}
-            >
-              Answer
-            </button>
+            {at > 0 && (
+              <button className="btn" onClick={() => setAt(at - 1)}>
+                ‹ Back
+              </button>
+            )}
+            {at < questions.length - 1 ? (
+              <button className="btn primary" onClick={() => setAt(at + 1)}>
+                Next ›
+              </button>
+            ) : (
+              <button
+                className="btn primary"
+                disabled={busy || !answered}
+                onClick={() => void answer('allow')}
+              >
+                Answer
+              </button>
+            )}
             <button className="btn" disabled={busy} onClick={() => void answer('deny')}>
               Skip
             </button>
+            {/* Say which question is still open, rather than leaving a disabled button to explain
+                itself. */}
+            {!answered && at === questions.length - 1 && (
+              <span className="muted hint">
+                {questions.filter((q) => answerFor(q) === '').length} unanswered
+              </span>
+            )}
           </div>
         </>
       ) : (
@@ -129,16 +239,21 @@ function Question({
   question,
   picked,
   typed,
+  cursor,
+  otherRef,
   onPick,
   onType,
 }: {
   question: ApprovalQuestion
   picked: string[]
   typed: string
+  /** Where the keyboard is: an index into the options, or past the last one for the Other row. */
+  cursor: number
+  otherRef: React.RefObject<HTMLInputElement | null>
   onPick: (label: string) => void
   onType: (text: string) => void
 }): JSX.Element {
-  const field = useRef<HTMLInputElement>(null)
+  const field = otherRef
 
   return (
     <div className="ask">
@@ -148,10 +263,16 @@ function Question({
       </div>
       {question.multiSelect && <div className="muted hint">Pick as many as apply.</div>}
       <div className="opts">
-        {question.options.map((option) => (
+        {question.options.map((option, index) => (
           <button
             key={option.label}
-            className={picked.includes(option.label) ? 'opt on' : 'opt'}
+            className={[
+              'opt',
+              picked.includes(option.label) ? 'on' : '',
+              index === cursor ? 'at' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
             onClick={() => onPick(option.label)}
           >
             {/* A square for "as many as apply", a circle for "one of these" — the shape says which
@@ -165,7 +286,13 @@ function Question({
         {/* Last, where Other sits in every list of choices. Clicking the row focuses the field
             rather than selecting a row you would then have to click again to fill in. */}
         <div
-          className={typed.trim() !== '' ? 'opt other on' : 'opt other'}
+          className={[
+            'opt other',
+            typed.trim() !== '' ? 'on' : '',
+            cursor === question.options.length ? 'at' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
           onClick={() => field.current?.focus()}
         >
           <span className={question.multiSelect ? 'box' : 'pip'} />

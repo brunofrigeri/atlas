@@ -64,6 +64,14 @@ export function getTicket(id: string): Ticket | null {
   return row ? toTicket(row) : null
 }
 
+/** By key within a project. Keys are unique per project in practice, not by constraint. */
+export function getTicketByKey(projectId: string, key: string): Ticket | null {
+  const row = openDb()
+    .prepare('SELECT * FROM tickets WHERE project_id = ? AND key = ? ORDER BY created_at ASC LIMIT 1')
+    .get(projectId, key) as TicketRow | undefined
+  return row ? toTicket(row) : null
+}
+
 export function requireTicket(id: string): Ticket {
   const ticket = getTicket(id)
   if (!ticket) throw new Error(`no sub-ticket ${id}`)

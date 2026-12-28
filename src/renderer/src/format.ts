@@ -1,4 +1,4 @@
-import type { SubProjectStatus, TicketStatus, UsageTotals } from '@shared/types'
+import type { SessionUsage, SubProjectStatus, TicketStatus, UsageTotals } from '@shared/types'
 
 /** Display helpers. Every number the UI shows is formatted here, so rows line up. */
 
@@ -23,6 +23,21 @@ export function billedTokens(usage: UsageTotals): number {
   return (
     usage.inputTokens + usage.outputTokens + usage.cacheWriteTokens + usage.cacheReadTokens
   )
+}
+
+/**
+ * What a session has used, in one line.
+ *
+ * A turn is only billed when it ends, so a session on its first long turn — a `/work`-style run is
+ * many minutes and several approvals — had nothing to show and read as a session that had cost
+ * nothing, sitting next to one reading `$18.97`. Until the first turn settles, the honest number is
+ * the context it is working against, labelled as what it is.
+ */
+export function usageSummary(usage: SessionUsage): string {
+  const billed = billedTokens(usage)
+  if (billed > 0) return `${tokens(billed)} · ${usd(usage.totalCostUsd)}`
+  if (usage.lastContextTokens > 0) return `${tokens(usage.lastContextTokens)} ctx · not billed yet`
+  return '— · —'
 }
 
 /** `~/Desktop/Projects/atlas` — the home prefix is noise in a list of paths. */

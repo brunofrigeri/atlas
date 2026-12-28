@@ -780,6 +780,28 @@ async function smoke(window: BrowserWindow, repo: string): Promise<void> {
       console.log('shot approval', JSON.stringify(asked))
       previous = await shoot(window, join(dir, 'approval.png'), previous)
 
+      // The keys, on the real card: ↓ moves the cursor through the options, → moves to the next
+      // question. Both are window listeners, so this is exactly the path a keystroke takes.
+      const keyed = await window.webContents.executeJavaScript(
+        `(async () => {
+           const press = async (key) => {
+             window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+             await new Promise((r) => setTimeout(r, 200));
+           };
+           await press('ArrowDown');
+           const afterDown = document.querySelector('.approval .opt.at')?.innerText?.split('\\n')[0] ?? null;
+           await press('ArrowRight');
+           return {
+             afterDown,
+             question: document.querySelector('.approval .q')?.innerText ?? null,
+             step: document.querySelector('.approval .step.on')?.innerText ?? null,
+             counter: document.querySelector('.approval .steps .hint')?.innerText ?? null,
+           };
+         })()`,
+      )
+      console.log('probe approval keys', JSON.stringify(keyed))
+      previous = await shoot(window, join(dir, 'approval-next.png'), previous)
+
       /*
        * The catch-up session: its links, and that clicking one *navigates* rather than reloading
        * the renderer — which would drop every live session's stream on the way to a screen that was

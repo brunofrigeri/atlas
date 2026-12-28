@@ -4,7 +4,7 @@ import { sessionRoute } from '@shared/session-route'
 import type { SessionPlace } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage, useCommandQuery } from '../data'
-import { ago, billedTokens, tokens, usd } from '../format'
+import { ago, usageSummary } from '../format'
 import { SessionTitle } from '../components/SessionTitle'
 
 /**
@@ -69,12 +69,8 @@ export function Sessions(): JSX.Element {
                 </div>
               </div>
               <div className="muted">{ago(session.lastActivityAt)}</div>
-              <div className="usage">
-                <span>{tokens(billedTokens(session.usage))}</span>
-                <span className="c">tok</span>
-              </div>
-              <div className="usage">
-                <span>{usd(session.usage.totalCostUsd)}</span>
+              <div className="usage mono muted" style={{ gridColumn: 'span 2' }}>
+                {usageSummary(session.usage)}
               </div>
             </div>
           ))}

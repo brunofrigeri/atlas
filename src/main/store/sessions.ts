@@ -115,6 +115,8 @@ export function updateSession(
   id: string,
   patch: {
     title?: string | null
+    /** Set when a session turns out to be about a ticket — see `linkSessionToTicket`. */
+    ticketId?: string | null
     sdkSessionId?: string | null
     model?: string | null
     role?: string | null
@@ -126,6 +128,7 @@ export function updateSession(
 ): Session {
   const sets: string[] = []
   if (patch.title !== undefined) sets.push('title = @title')
+  if (patch.ticketId !== undefined) sets.push('ticket_id = @ticketId')
   if (patch.sdkSessionId !== undefined) sets.push('sdk_session_id = @sdkSessionId')
   if (patch.model !== undefined) sets.push('model = @model')
   if (patch.role !== undefined) sets.push('role = @role')
@@ -176,6 +179,27 @@ export function getSessionUsage(sessionId: string): SessionUsage {
  * Accumulates one turn. The totals add up; `last_context_tokens` is *replaced*, because it answers
  * "how full is the window now", and adding it up would answer nothing at all (SPEC §10).
  */
+/**
+ * The context figure, mid-turn.
+ *
+ * Billing totals are only known when a turn ends, so a session on its first long turn — a
+ * `/work`-style run can be twenty minutes and several approvals — showed nothing at all, and read as
+ * a session that had cost nothing. This is the one number that *is* knowable while the turn is in
+ * flight: every assistant message carries the window it was produced against.
+ *
+ * Deliberately not added to the billing columns. Those are the SDK's own figures at turn end, and
+ * accumulating per-message usage as well would count the same tokens twice.
+ */
+export function setLiveContextTokens(sessionId: string, contextTokens: number): SessionUsage {
+  openDb()
+    .prepare(
+      `UPDATE session_usage SET last_context_tokens = @contextTokens, updated_at = @updatedAt
+        WHERE session_id = @sessionId`,
+    )
+    .run({ sessionId, contextTokens, updatedAt: now() })
+  return getSessionUsage(sessionId)
+}
+
 export function addTurnUsage(
   sessionId: string,
   turn: {

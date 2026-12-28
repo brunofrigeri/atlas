@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { readPermissionMode, SETTING_KEYS } from '@shared/settings'
 import type { PermissionMode, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
@@ -8,7 +9,7 @@ import { Composer } from '../components/Composer'
 import { SessionTitle } from '../components/SessionTitle'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
-import { ago, billedTokens, tokens, usd } from '../format'
+import { ago, billedTokens, tokens, usageSummary, usd } from '../format'
 import { useSessionStream, useStreamStore } from '../session-stream'
 
 /**
@@ -92,6 +93,17 @@ function SessionList({
   const [error, setError] = useState('')
   const roles = useCommandQuery('sessions.roles', { projectId })
   const [role, setRole] = useState('')
+  /*
+   * The mode every *new* session starts in, stored rather than per-session: someone who works in
+   * bypass should pick it once. Empty until the setting has been read, so the picker never flashes
+   * a default that is not the stored one and then writes it back.
+   */
+  const [mode, setMode] = useState<PermissionMode | ''>('')
+  useEffect(() => {
+    invoke('settings.get', { key: SETTING_KEYS.defaultMode })
+      .then((stored) => setMode(readPermissionMode(stored) ?? ''))
+      .catch(() => setMode(''))
+  }, [])
 
   async function start(): Promise<void> {
     setBusy(true)
@@ -101,6 +113,9 @@ function SessionList({
         projectId,
         ticketId,
         ...(role ? { role } : {}),
+        // Not passed when unset: main owns the fallback, so every other path that creates a session
+        // lands on the same default as this one.
+        ...(mode ? { permissionMode: mode } : {}),
       })
       await client.invalidateQueries({ queryKey: ['sessions.list'] })
       onSelect(created.id)
@@ -121,7 +136,30 @@ function SessionList({
         </button>
       </div>
 
-      {/* The role picker is a property of the session being started, so it lives next to New. */}
+      {/* Properties of the session being started, so they live next to New. */}
+      <label className="field role">
+        <span>Mode</span>
+        <select
+          value={mode}
+          onChange={(e) => {
+            const next = readPermissionMode(e.target.value)
+            setMode(next ?? '')
+            // Stored immediately: this picker *is* the default, not a choice for the next click.
+            void invoke('settings.set', {
+              key: SETTING_KEYS.defaultMode,
+              value: next ?? '',
+            })
+          }}
+        >
+          {/* Short enough not to truncate in a 260px sidebar — the long version was cut mid-word. */}
+          <option value="">atlas default</option>
+          <option value="default">ask</option>
+          <option value="acceptEdits">accept edits</option>
+          <option value="plan">plan</option>
+          <option value="bypassPermissions">bypass</option>
+        </select>
+      </label>
+
       <label className="field role">
         <span>Role</span>
         <select value={role} onChange={(e) => setRole(e.target.value)}>
@@ -155,8 +193,7 @@ function SessionList({
             {/* One meta line, not three: in a 260px sidebar the when and the cost belong together,
                 and a row that is two lines tall can say both without wrapping. */}
             <span className="muted mono">
-              {ago(session.lastActivityAt)} · {tokens(billedTokens(session.usage))} ·{' '}
-              {usd(session.usage.totalCostUsd)}
+              {ago(session.lastActivityAt)} · {usageSummary(session.usage)}
             </span>
           </div>
         ))}
@@ -220,9 +257,20 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
     seed(sessionId, detail.data.transcript, detail.data.pending)
   }, [detail.data, sessionId, seed, fetchedTail, storeTail])
 
+  /*
+   * Land at the bottom, and stay there.
+   *
+   * `sessionId` is in the deps because switching sessions is exactly when it was failing: the effect
+   * keyed only on the entry count, so moving to a session that happened to have the same number of
+   * entries never re-ran it and the screen kept the previous conversation's scroll position.
+   *
+   * In a frame, not synchronously: the rows for a freshly seeded session are not in the DOM yet when
+   * this runs, so scrolling now would scroll to where the bottom used to be.
+   */
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' })
-  }, [stream.entries.length, stream.partial])
+    const frame = requestAnimationFrame(() => bottom.current?.scrollIntoView({ block: 'end' }))
+    return () => cancelAnimationFrame(frame)
+  }, [sessionId, stream.entries.length, stream.partial, stream.pending.length])
 
   const session = detail.data?.session
   const running = session?.state === 'running'

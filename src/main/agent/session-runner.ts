@@ -21,6 +21,7 @@ import { requireProject } from '../store/projects'
 import {
   addTurnUsage,
   appendTranscript,
+  setLiveContextTokens,
   findToolEntry,
   replaceTranscript,
   requireSession,
@@ -378,6 +379,23 @@ export class SessionRunner {
   private handleAssistant(message: Extract<SDKMessage, { type: 'assistant' }>): void {
     const session = requireSession(this.sessionId)
     this.streaming = ''
+
+    /*
+     * The context window, as of this message. The billing totals land at `result`, which on a long
+     * turn is many minutes and several approvals away — until then the session showed no usage at
+     * all and read as one that had cost nothing.
+     */
+    const usage = message.message.usage as
+      | { input_tokens?: number; cache_read_input_tokens?: number }
+      | undefined
+    const context = (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0)
+    if (context > 0) {
+      bus.emit({
+        type: 'session.usage',
+        sessionId: this.sessionId,
+        usage: setLiveContextTokens(this.sessionId, context),
+      })
+    }
 
     for (const block of message.message.content) {
       if (block.type === 'text' && block.text.trim()) {

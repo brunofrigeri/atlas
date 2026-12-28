@@ -110,6 +110,25 @@ export async function branchExists(root: string, branch: string): Promise<boolea
   return Boolean(local)
 }
 
+/**
+ * The branch this ticket key is being worked on, if exactly one local branch names it.
+ *
+ * Used when atlas adopts a ticket it learns about from a prompt (`/work SCHED-4717`): the branch the
+ * agent made is the real one, and rendering a new name from the template would invent a second.
+ * Ambiguity is treated as not knowing — two branches naming the key means guessing which, and the
+ * template is at least predictable.
+ */
+export async function findBranchForKey(root: string, key: string): Promise<string | null> {
+  const out = await git(root)
+    .raw(['branch', '--list', '--format=%(refname:short)', `*${key}*`])
+    .catch(() => '')
+  const names = out
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+  return names.length === 1 ? (names[0] ?? null) : null
+}
+
 export async function revParse(root: string, rev: string): Promise<string | null> {
   return git(root)
     .raw(['rev-parse', '--verify', '--quiet', rev])

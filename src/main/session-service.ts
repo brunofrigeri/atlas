@@ -1,7 +1,10 @@
-import type { SessionDetail, SessionSummary } from '@shared/types'
+import type { PermissionMode, SessionDetail, SessionSummary } from '@shared/types'
 import { describeAuth, resolveSessionEnv } from './agent/credentials'
 import { bus } from './bus'
 import { catchUpBriefing } from './catch-up'
+import { findBranchForKey } from './git'
+import { ticketKeyOf } from '@shared/ticket-key'
+import { getTicketByKey, insertTicket, renderBranch } from './store/tickets'
 import { isLocalCommand, runLocalCommand } from './session-status'
 import {
   allPendingApprovals,
@@ -11,7 +14,9 @@ import {
   stopRunner,
 } from './agent/session-runner'
 import { readConfig } from './project-config'
+import { readPermissionMode, SETTING_KEYS } from '@shared/settings'
 import { requireProject } from './store/projects'
+import { getSetting } from './store/settings'
 import {
   deleteSession as deleteSessionRow,
   getCatchUpSession,
@@ -62,12 +67,94 @@ export function createSession(input: {
     title: input.title ?? null,
     model: input.model ?? null,
     role: input.role ?? null,
-    // A project session has no branch of its own, so it defaults to plan mode: nothing it does
-    // lands anywhere a worktree would have caught (SPEC §5).
-    permissionMode: input.permissionMode ?? (ticketId ? 'default' : 'plan'),
+    permissionMode: input.permissionMode ?? defaultPermissionMode(ticketId !== null),
   })
 
   return summarise(session, 0)
+}
+
+/**
+ * Attach a session to the ticket its prompt is about.
+ *
+ * `/work SCHED-4717` in a ticketless session left atlas knowing nothing: the sidebar said "No
+ * ticket" and every screen that groups by ticket looked straight past it, while the session was
+ * plainly about SCHED-4717. The key is in the prompt, so read it (`shared/ticket-key.ts` —
+ * leading position only, so a key mentioned in passing is not mistaken for the subject).
+ *
+ * What this does *not* do is move the session. It keeps running where it was started, in the main
+ * checkout, and `targetKind` stays `project`: the association is for finding the work again, and
+ * claiming a worktree the session is not in would be a lie the worktree gate then acts on.
+ */
+async function linkSessionToTicket(id: string, prompt: string): Promise<void> {
+  const session = requireSession(id)
+  if (session.ticketId || session.targetKind === 'catchup') return
+
+  const key = ticketKeyOf(prompt)
+  if (!key) return
+
+  const project = requireProject(session.projectId)
+  const existing = getTicketByKey(project.id, key)
+  const ticket = existing ?? (await adoptTicket(project.id, project.root, key))
+
+  updateSession(id, {
+    ticketId: ticket.id,
+    // Only when it has no name of its own: a session someone took the trouble to name is not
+    // renamed from under them.
+    ...(session.title === null ? { title: key } : {}),
+  })
+  bus.emit({ type: 'session.changed', sessionId: id })
+  bus.emit({ type: 'ticket.changed', ticketId: ticket.id, projectId: project.id })
+}
+
+/**
+ * Record a ticket atlas had not been told about, because the work has already started on it.
+ *
+ * The branch comes from the repository when exactly one local branch names the key — the agent made
+ * that branch, so it is the real one — and from the project's template otherwise. No worktree is
+ * created: the session is already running somewhere, and whatever `/work` did with worktrees is not
+ * atlas's to duplicate.
+ */
+async function adoptTicket(projectId: string, root: string, key: string) {
+  const config = readConfig(root)
+  const found = await findBranchForKey(root, key)
+  const branch =
+    found ??
+    renderBranch(config?.branchTemplate ?? '{prefix}{key}', {
+      prefix: config?.branchPrefix ?? '',
+      key,
+      slug: '',
+    })
+
+  return insertTicket({
+    projectId,
+    subProjectId: null,
+    key,
+    // The real title lives in the tracker; atlas has not been told it, and inventing one would put
+    // a made-up sentence on a row that looks authoritative.
+    title: key,
+    slug: key.toLowerCase(),
+    branch,
+    baseType: 'branch',
+    baseBranch: config?.defaultBranch ?? null,
+    baseTicketId: null,
+  })
+}
+
+/**
+ * What a new session starts in.
+ *
+ * The stored default wins over atlas's own, for every path that creates a session — the sidebar,
+ * the palette, a pull-request review, a rebase. Someone who works in `bypassPermissions` should set
+ * it once, not re-pick it on every session, and a default the renderer has to remember to pass is a
+ * default that half the callers forget.
+ *
+ * With nothing stored: a sub-ticket session asks, and a project session plans, because it has no
+ * branch of its own and nothing it does lands anywhere a worktree would have caught (SPEC §5).
+ */
+export function defaultPermissionMode(hasTicket: boolean): PermissionMode {
+  return (
+    readPermissionMode(getSetting(SETTING_KEYS.defaultMode)) ?? (hasTicket ? 'default' : 'plan')
+  )
 }
 
 /**
@@ -157,6 +244,8 @@ export async function sendToSession(id: string, text: string): Promise<void> {
     await runLocalCommand(id, local)
     return
   }
+
+  await linkSessionToTicket(id, trimmed)
 
   const session = requireSession(id)
   // The briefing goes in front of the question rather than into the session's context once, because

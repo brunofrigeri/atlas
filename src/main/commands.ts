@@ -70,6 +70,7 @@ import {
   sendToSession,
 } from './session-service'
 import { listAllSessions, requireSession, updateSession } from './store/sessions'
+import { getSetting, setSetting } from './store/settings'
 import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
 import { requireWorktree } from './store/worktrees'
 import {
@@ -104,21 +105,9 @@ const handlers: Handlers = {
     startedAt,
   }),
 
-  'settings.get': ({ key }) => {
-    const row = openDb().prepare('SELECT value FROM settings WHERE key = ?').get(key) as
-      | { value: string }
-      | undefined
-    return row?.value ?? null
-  },
+  'settings.get': ({ key }) => getSetting(key),
 
-  'settings.set': ({ key, value }) => {
-    openDb()
-      .prepare(
-        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run(key, value, new Date().toISOString())
-  },
+  'settings.set': ({ key, value }) => setSetting(key, value),
 
   // ---------- projects ----------
 
