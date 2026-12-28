@@ -59,6 +59,9 @@ export function groupSessions(sessions: SessionPlace[]): ProjectGroup[] {
   // `flat` is built after grouping, not during: it has to be the order the rows are *drawn* in, so
   // that ⌘1…⌘9 land on the row the person is counting down to.
   for (const project of projects.values()) {
+    // The sessions that belong to no ticket go last whatever their last activity says. They are one
+    // heading of loose ends; a ticket you are working on should not sit underneath them.
+    project.tickets.sort((a, b) => Number(a.ticketId === '') - Number(b.ticketId === ''))
     project.flat = project.tickets.flatMap((ticket) => ticket.sessions)
   }
   return [...projects.values()]

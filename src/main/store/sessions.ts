@@ -1,4 +1,5 @@
 import type {
+  EffortLevel,
   PermissionMode,
   Session,
   SessionPlace,
@@ -30,6 +31,7 @@ interface SessionRow {
   sdk_session_id: string | null
   cwd: string
   model: string | null
+  effort: EffortLevel | null
   role: string | null
   permission_mode: PermissionMode
   state: SessionState
@@ -49,6 +51,7 @@ function toSession(row: SessionRow): Session {
     sdkSessionId: row.sdk_session_id,
     cwd: row.cwd,
     model: row.model,
+    effort: row.effort,
     role: row.role,
     permissionMode: row.permission_mode,
     state: row.state,
@@ -79,6 +82,7 @@ export function insertSession(input: {
   cwd: string
   title?: string | null
   model?: string | null
+  effort?: EffortLevel | null
   role?: string | null
   permissionMode: PermissionMode
 }): Session {
@@ -91,6 +95,7 @@ export function insertSession(input: {
     title: input.title ?? null,
     cwd: input.cwd,
     model: input.model ?? null,
+    effort: input.effort ?? null,
     role: input.role ?? null,
     permissionMode: input.permissionMode,
     startedAt: timestamp,
@@ -99,9 +104,9 @@ export function insertSession(input: {
   const db = openDb()
   db.prepare(
     `INSERT INTO sessions
-       (id, project_id, ticket_id, target_kind, title, cwd, model, role, permission_mode,
+       (id, project_id, ticket_id, target_kind, title, cwd, model, effort, role, permission_mode,
         state, started_at, last_activity_at)
-     VALUES (@id, @projectId, @ticketId, @targetKind, @title, @cwd, @model, @role,
+     VALUES (@id, @projectId, @ticketId, @targetKind, @title, @cwd, @model, @effort, @role,
              @permissionMode, 'idle', @startedAt, @startedAt)`,
   ).run(row)
   db.prepare(
@@ -119,6 +124,7 @@ export function updateSession(
     ticketId?: string | null
     sdkSessionId?: string | null
     model?: string | null
+    effort?: EffortLevel | null
     role?: string | null
     permissionMode?: PermissionMode
     state?: SessionState
@@ -131,6 +137,7 @@ export function updateSession(
   if (patch.ticketId !== undefined) sets.push('ticket_id = @ticketId')
   if (patch.sdkSessionId !== undefined) sets.push('sdk_session_id = @sdkSessionId')
   if (patch.model !== undefined) sets.push('model = @model')
+  if (patch.effort !== undefined) sets.push('effort = @effort')
   if (patch.role !== undefined) sets.push('role = @role')
   if (patch.permissionMode !== undefined) sets.push('permission_mode = @permissionMode')
   if (patch.state !== undefined) sets.push('state = @state')

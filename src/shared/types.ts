@@ -282,6 +282,28 @@ export interface Diagnostic {
   fix: string | null
 }
 
+/**
+ * How hard the model thinks before answering. Named levels only — the SDK also accepts a token
+ * integer, which is not something a picker should make anyone reason about.
+ */
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+/**
+ * One row of the model picker, as the running session reports it (`Query.supportedModels()`).
+ *
+ * atlas keeps no list of its own: model names and which effort levels each one accepts change with
+ * every Claude Code release, and a hardcoded list is a picker that offers models that are gone and
+ * hides the ones that arrived.
+ */
+export interface ModelChoice {
+  /** What to pass as `model` — an alias like `sonnet`, or a full id. */
+  value: string
+  displayName: string
+  description: string
+  /** Effort levels this model accepts. Empty when it has no effort control at all. */
+  efforts: EffortLevel[]
+}
+
 /* ------------------------------------------- agents & skills (SPEC §11) */
 
 /**
@@ -650,6 +672,8 @@ export interface Session {
   sdkSessionId: string | null
   cwd: string
   model: string | null
+  /** Reasoning effort, when the session has one set. Null means the model's own default. */
+  effort: EffortLevel | null
   /** The role picker: the name of an agent from `.claude/agents` (SPEC §11). */
   role: string | null
   permissionMode: PermissionMode

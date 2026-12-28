@@ -54,6 +54,7 @@ import {
 import { listExtras, setExtras } from './context/extras'
 import { answerApproval, getRunner } from './agent/session-runner'
 import { listRoles } from './agent/roles'
+import { sessionModels, setSessionModel } from './agent/models'
 import { sessionCommands } from './agent/slash-commands'
 import { suggestFiles } from './file-suggest'
 import {
@@ -265,6 +266,8 @@ const handlers: Handlers = {
     // engineer is setting up before the first prompt.
     updateSession(id, { permissionMode: mode })
   },
+  'sessions.models': ({ sessionId, warm }) => sessionModels(sessionId, { warm }),
+  'sessions.setModel': ({ id, model, effort }) => setSessionModel(id, model, effort),
   'sessions.answer': (answer) => answerApproval(answer),
   'sessions.resume': ({ id }) => resumeSession(id),
   'sessions.close': ({ id }) => closeSession(id),

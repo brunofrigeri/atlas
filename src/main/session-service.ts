@@ -1,4 +1,4 @@
-import type { PermissionMode, SessionDetail, SessionSummary } from '@shared/types'
+import type { EffortLevel, PermissionMode, SessionDetail, SessionSummary } from '@shared/types'
 import { describeAuth, resolveSessionEnv } from './agent/credentials'
 import { bus } from './bus'
 import { catchUpBriefing } from './catch-up'
@@ -43,6 +43,7 @@ export function createSession(input: {
   ticketId?: string | null
   title?: string
   model?: string
+  effort?: EffortLevel
   role?: string
   permissionMode?: SessionSummary['permissionMode']
 }): SessionSummary {
@@ -68,6 +69,7 @@ export function createSession(input: {
     cwd,
     title: input.title ?? null,
     model: input.model ?? null,
+    effort: input.effort ?? null,
     role: input.role ?? null,
     permissionMode: input.permissionMode ?? defaultPermissionMode(ticketId !== null),
   })

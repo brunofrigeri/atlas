@@ -9,6 +9,8 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import type {
   ApprovalAnswer,
+  EffortLevel,
+  ModelChoice,
   PendingApproval,
   PermissionMode,
   Session,
@@ -140,6 +142,56 @@ export class SessionRunner {
   }
 
   /**
+   * The models this session can run on, asked of the subprocess itself (`supportedModels()`).
+   *
+   * Null when nothing is running, for the same reason as `supportedCommands()`: which models exist,
+   * and which effort levels each accepts, is Claude Code's answer and changes with its releases, so
+   * a list kept here would go stale and offer models that no longer exist.
+   */
+  async supportedModels(): Promise<ModelChoice[] | null> {
+    if (!this.stream) return null
+    try {
+      const models = await this.stream.supportedModels()
+      return models.map((model) => ({
+        value: model.value,
+        displayName: model.displayName,
+        description: model.description,
+        // `supportsEffort: false` and "no levels listed" mean the same thing to a picker: nothing
+        // to choose. Both collapse to an empty list rather than two states the UI must tell apart.
+        efforts: model.supportsEffort ? ((model.supportedEffortLevels ?? []) as EffortLevel[]) : [],
+      }))
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Switch model and/or effort mid-session.
+   *
+   * Both are written to the row whether or not a subprocess is live: a session you set to Opus
+   * before sending anything must start on Opus, and `start()` reads the row.
+   */
+  async setModel(model: string | null, effort: EffortLevel | null): Promise<void> {
+    const before = requireSession(this.sessionId)
+    updateSession(this.sessionId, { model, effort })
+    try {
+      await this.stream?.setModel(model ?? undefined)
+      /*
+       * Effort is a `query()` option and this SDK has no setter for it, so a change lands at the
+       * next start rather than on the next turn. Saying so in the transcript is the honest thing:
+       * silently keeping the old effort while the picker shows the new one is worse than a line.
+       */
+      if (this.stream && (effort ?? null) !== (before.effort ?? null)) {
+        this.notice('info', `effort is now ${effort ?? 'the model default'}, from the next start`)
+      }
+    } catch (error) {
+      // The row is already right, so the next start picks the change up; only this turn missed it.
+      this.notice('warn', `the running session kept its model: ${String(error)}`)
+    }
+    bus.emit({ type: 'session.changed', sessionId: this.sessionId })
+  }
+
+  /**
    * Starts the subprocess. `resume` is passed when the session already has an SDK id, which is what
    * makes "kill mid-turn, restart, resume" the same code path as a first start.
    */
@@ -193,6 +245,7 @@ export class SessionRunner {
       // credential, a missing binary, a rejected flag. Without this the session just never speaks.
       stderr: (data) => console.error(`[claude ${this.sessionId.slice(0, 8)}]`, data.trimEnd()),
       ...(session.model ? { model: session.model } : {}),
+      ...(session.effort ? { effort: session.effort } : {}),
       ...(session.role ? { agent: session.role } : {}),
       ...(session.sdkSessionId ? { resume: session.sdkSessionId } : {}),
     }

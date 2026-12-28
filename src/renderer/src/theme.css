@@ -2170,3 +2170,216 @@ details.grp .inner {
 .tree-ticket .session-row > .dot {
   left: 7px;
 }
+
+/* One block per project on the Chat screen: its own heading, its own New session. */
+.project-block + .project-block {
+  margin-top: 26px;
+}
+
+.project-block > .group-head {
+  border-bottom-width: 2px;
+  padding-bottom: 8px;
+}
+
+.project-block .session-group {
+  margin-top: 10px;
+}
+
+.pad {
+  padding: 10px 0;
+}
+
+/* ---------------------------------------------------------------- folding */
+
+/*
+ * A heading that folds is a button, so it answers Enter and Space and says `aria-expanded` — but it
+ * must still read as a heading, which is all the reset below is for.
+ */
+.tree-head,
+.tree-sub,
+button.group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.tree-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tree-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+button.group-head {
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--hair);
+}
+
+.tree-head:hover,
+.tree-sub:hover,
+button.group-head:hover {
+  color: var(--accent);
+}
+
+.tree-head .nm,
+.tree-sub .nm,
+button.group-head .muted:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The count sits at the far edge, not against the name: a name followed immediately by a number
+   reads as part of the name. */
+.tree-head > .muted:last-child,
+.tree-sub > .muted:last-child {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+/* The twist-down. A fixed width so names line up whichever way it is pointing. */
+.twist {
+  width: 9px;
+  flex: none;
+  font-size: 9px;
+  color: var(--muted);
+}
+
+/* New-session defaults, folded. The summary is the only part visible until you want them. */
+.newopts {
+  margin-bottom: 12px;
+}
+
+.newopts > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+
+.newopts > summary:hover {
+  color: var(--ink);
+}
+
+.newopts .field.role {
+  margin: 8px 0 0;
+}
+
+/* ------------------------------------------------------- model / effort picker */
+
+.runpick {
+  position: relative;
+}
+
+/* The chip says what is in force. It is not a dropdown: a dropdown of twelve models in a 40px
+   header is how the header stopped being readable. */
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--raise);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chip-btn:hover {
+  border-color: var(--accent);
+}
+
+.chip-btn .caret {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.runpick-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 10px;
+  /* `--raise`, not a token of its own: a floating panel has to be opaque or the transcript reads
+     straight through it, which is exactly what an invented `--surface` did here. */
+  background: var(--raise);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.pick-label {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 10px 2px 5px;
+}
+
+.runpick-panel > .pick-label:first-child {
+  margin-top: 2px;
+}
+
+.pick {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.pick:hover {
+  background: var(--sunk);
+}
+
+.pick.on {
+  background: var(--sunk);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pick .nm,
+.pick .muted {
+  display: block;
+}
+
+.pick .muted {
+  font-size: 11.5px;
+  line-height: 1.35;
+  /* A description carries a full model id. Without this it runs past the panel's edge, because an
+     id has no spaces to wrap at. */
+  overflow-wrap: anywhere;
+}
+
+.pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.btn.sm.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}

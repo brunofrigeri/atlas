@@ -13,6 +13,8 @@ import { errorMessage, useCommandQuery } from '../data'
 import { ago, billedTokens, tokens, usageSummary, usd } from '../format'
 import { flatten, groupSessions, type ProjectGroup } from '@shared/session-groups'
 import { useSessionStream, useStreamStore } from '../session-stream'
+import { useCollapse } from '../collapse'
+import { RunPicker } from '../components/RunPicker'
 
 /**
  * One sub-ticket (or one project) and its sessions: the sidebar of sessions, the conversation, the
@@ -125,6 +127,7 @@ function SessionList({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const roles = useCommandQuery('sessions.roles', { projectId })
+  const { isOpen, toggle } = useCollapse('chat-tree')
   const [role, setRole] = useState('')
   /*
    * The mode every *new* session starts in, stored rather than per-session: someone who works in
@@ -173,46 +176,56 @@ function SessionList({
         </button>
       </div>
 
-      {/* Properties of the session being started, so they live next to New. */}
-      <label className="field role">
-        <span>Mode {applied !== null && <span className="muted">· {applied} updated</span>}</span>
-        <select
-          value={mode}
-          onChange={(e) => {
-            const next = readPermissionMode(e.target.value)
-            setMode(next ?? '')
-            setApplied(null)
-            /*
-             * Stored *and* applied to every session that is already open. Storing it for new
-             * sessions only is not what picking a default means: every session you had kept the
-             * mode it was created in, so the setting changed nothing you could see.
-             */
-            void invoke('sessions.setDefaultMode', { mode: next ?? '' })
-              .then(setApplied)
-              .catch(() => setApplied(null))
-          }}
-        >
-          {/* Short enough not to truncate in a 260px sidebar — the long version was cut mid-word. */}
-          <option value="">atlas default</option>
-          <option value="default">ask</option>
-          <option value="acceptEdits">accept edits</option>
-          <option value="plan">plan</option>
-          <option value="bypassPermissions">bypass</option>
-        </select>
-      </label>
+      {/*
+        * Defaults for the *next* session, folded away. They were two dropdowns sitting above the
+        * list of sessions, permanently, for a choice that is made once and then left alone — which
+        * is most of what made this sidebar noisy.
+        */}
+      <details className="newopts">
+        <summary>
+          New session defaults
+          {applied !== null && <span className="muted"> · {applied} updated</span>}
+        </summary>
 
-      <label className="field role">
-        <span>Role</span>
-        <select value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="">Claude Code (default)</option>
-          {(roles.data ?? []).map((choice) => (
-            <option key={choice.name} value={choice.name}>
-              {choice.name}
-              {choice.source === 'project' ? ' · project' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+        <label className="field role">
+          <span>Mode</span>
+          <select
+            value={mode}
+            onChange={(e) => {
+              const next = readPermissionMode(e.target.value)
+              setMode(next ?? '')
+              setApplied(null)
+              /*
+               * Stored *and* applied to every session that is already open. Storing it for new
+               * sessions only is not what picking a default means: every session you had kept the
+               * mode it was created in, so the setting changed nothing you could see.
+               */
+              void invoke('sessions.setDefaultMode', { mode: next ?? '' })
+                .then(setApplied)
+                .catch(() => setApplied(null))
+            }}
+          >
+            <option value="">atlas default</option>
+            <option value="default">ask</option>
+            <option value="acceptEdits">accept edits</option>
+            <option value="plan">plan</option>
+            <option value="bypassPermissions">bypass</option>
+          </select>
+        </label>
+
+        <label className="field role">
+          <span>Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="">Claude Code (default)</option>
+            {(roles.data ?? []).map((choice) => (
+              <option key={choice.name} value={choice.name}>
+                {choice.name}
+                {choice.source === 'project' ? ' · project' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      </details>
 
       {error && <div className="errbox">{error}</div>}
 
@@ -223,41 +236,64 @@ function SessionList({
       <div className="session-rows">
         {[...groups]
           .sort((a, b) => Number(b.projectId === projectId) - Number(a.projectId === projectId))
-          .map((project) => (
-            <section key={project.projectId} className="tree-project">
-              <div className="tree-head">{project.projectName}</div>
-              {project.tickets.map((ticket) => (
-                <div key={ticket.ticketId || 'none'} className="tree-ticket">
-                  <div className="tree-sub">
-                    {ticket.label}
-                    {ticket.sessions.length > 1 && (
-                      <span className="muted"> · {ticket.sessions.length}</span>
-                    )}
-                  </div>
-                  {ticket.sessions.map((session) => (
-                    <div
-                      key={session.id}
-                      className={session.id === selected ? 'session-row on' : 'session-row'}
-                      onClick={() => onOpen(session)}
-                      onKeyDown={(e) => e.key === 'Enter' && onOpen(session)}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <span className={stateDot(session)} />
-                      <span className="nm">
-                        <SessionTitle sessionId={session.id} title={session.title} />
-                      </span>
-                      {/* One meta line, not three: in a 260px sidebar the when and the cost belong
-                          together, and a two-line row can say both without wrapping. */}
-                      <span className="muted mono">
-                        {ago(session.lastActivityAt)} · {usageSummary(session.usage)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </section>
-          ))}
+          .map((project) => {
+            // The project you are in starts open; the others start folded. A tree that opens with
+            // every project expanded is a scroll, not an overview.
+            const here = project.projectId === projectId
+            const projectOpen = isOpen(project.projectId, here)
+            return (
+              <section key={project.projectId} className="tree-project">
+                <button
+                  className="tree-head"
+                  onClick={() => toggle(project.projectId, here)}
+                  aria-expanded={projectOpen}
+                >
+                  <span className="twist">{projectOpen ? '▾' : '▸'}</span>
+                  <span className="nm">{project.projectName}</span>
+                  <span className="muted">{project.flat.length}</span>
+                </button>
+                {projectOpen &&
+                  project.tickets.map((ticket) => {
+                    const key = `${project.projectId}/${ticket.ticketId || 'none'}`
+                    const ticketOpen = isOpen(key, true)
+                    return (
+                      <div key={key} className="tree-ticket">
+                        <button
+                          className="tree-sub"
+                          onClick={() => toggle(key, true)}
+                          aria-expanded={ticketOpen}
+                        >
+                          <span className="twist">{ticketOpen ? '▾' : '▸'}</span>
+                          <span className="nm">{ticket.label}</span>
+                          <span className="muted">{ticket.sessions.length}</span>
+                        </button>
+                        {ticketOpen &&
+                          ticket.sessions.map((session) => (
+                            <div
+                              key={session.id}
+                              className={session.id === selected ? 'session-row on' : 'session-row'}
+                              onClick={() => onOpen(session)}
+                              onKeyDown={(e) => e.key === 'Enter' && onOpen(session)}
+                              role="button"
+                              tabIndex={0}
+                            >
+                              <span className={stateDot(session)} />
+                              <span className="nm">
+                                <SessionTitle sessionId={session.id} title={session.title} />
+                              </span>
+                              {/* One meta line, not three: in a 260px sidebar the when and the cost
+                                  belong together, and a two-line row can say both without wrapping. */}
+                              <span className="muted mono">
+                                {ago(session.lastActivityAt)} · {usageSummary(session.usage)}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    )
+                  })}
+              </section>
+            )
+          })}
         {groups.length === 0 && <div className="muted">none yet</div>}
       </div>
     </>
@@ -409,11 +445,6 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
     }
   }
 
-  async function setMode(mode: PermissionMode): Promise<void> {
-    await invoke('sessions.setPermissionMode', { id: sessionId, mode })
-    await client.invalidateQueries({ queryKey: ['sessions.get'] })
-  }
-
   return (
     <div className="convo">
       <header className="convo-head">
@@ -421,18 +452,8 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
         <span className="nm">{session?.title ?? 'Session'}</span>
         <span className="muted mono">{session?.cwd}</span>
         <span className="spacer" />
-        {session && (
-          <select
-            className="mode"
-            value={session.permissionMode}
-            onChange={(e) => void setMode(e.target.value as PermissionMode)}
-          >
-            <option value="default">ask</option>
-            <option value="acceptEdits">accept edits</option>
-            <option value="plan">plan</option>
-            <option value="bypassPermissions">bypass</option>
-          </select>
-        )}
+        {/* Model, effort and permission mode, behind one chip (`RunPicker`). */}
+        {session && <RunPicker session={session} />}
         {/* Which credential this session uses, by name. Never the value. */}
         {detail.data && <span className="muted">{detail.data.authLabel}</span>}
       </header>

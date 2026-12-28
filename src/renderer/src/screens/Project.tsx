@@ -12,6 +12,7 @@ import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
 import { UsageStrip } from '../components/UsageStrip'
 import { errorMessage, useBaseStatuses, useCommandQuery } from '../data'
+import { useStartSession } from '../start-session'
 import {
   billedTokens,
   plural,
@@ -35,6 +36,7 @@ export function Project(): JSX.Element {
   const navigate = useNavigate()
   const [newSubProject, setNewSubProject] = useState(false)
   const [newTicket, setNewTicket] = useState(false)
+  const { start, busy: starting, error: startError } = useStartSession()
 
   const { data, error, isLoading } = useCommandQuery('projects.get', { id: projectId })
   const bases = useBaseStatuses(projectId)
@@ -164,14 +166,24 @@ export function Project(): JSX.Element {
           <span className="tag">No ticket</span>
           <span>no branch, no worktree — the main checkout</span>
           <span className="spacer" />
+          {/* Start one from here. Opening the list and finding the `New` button inside the chat
+              sidebar was the only way in, and you had to already be in a chat to see it. */}
+          <button
+            className="btn sm primary"
+            disabled={starting}
+            onClick={() => void start(project.id)}
+          >
+            + New session
+          </button>
           <Link className="btn sm" to={`/p/${project.id}/sessions`}>
             Open
           </Link>
         </div>
         <div className="muted">
-          For reading the repo and planning. They start in plan mode, so nothing lands on a branch
-          by accident.
+          For reading the repo and planning: no branch of its own, so nothing lands on one unless
+          you say so. It starts in whatever you have set as the default mode.
         </div>
+        {startError && <div className="errbox">{startError}</div>}
       </div>
 
       <AutoRebasePanel projectId={project.id} config={config} />

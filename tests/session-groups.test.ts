@@ -16,6 +16,7 @@ function place(over: Partial<SessionPlace> & { id: string }): SessionPlace {
     sdkSessionId: null,
     cwd: '/tmp',
     model: null,
+    effort: null,
     role: null,
     permissionMode: 'default',
     state: 'idle',
@@ -72,7 +73,17 @@ describe('groupSessions', () => {
     ])
     // Not one "No ticket" bucket holding both: the catch-up session has no ticket because it is
     // about all of them, which is a different thing from a loose project session.
-    expect(groups[0]?.tickets.map((t) => t.label)).toEqual(['No ticket', 'Catch-up'])
+    expect(groups[0]?.tickets.map((t) => t.label)).toEqual(['Catch-up', 'No ticket'])
+  })
+
+  it('puts the ticketless group last, under the tickets', () => {
+    const groups = groupSessions([
+      place({ id: 'loose' }),
+      place({ id: 'a', ticketId: 't1', ticketKey: 'SCHED-1' }),
+    ])
+    // `loose` arrived first and would otherwise head the list — a heading of loose ends sitting
+    // above the ticket you are actually working on.
+    expect(groups[0]?.tickets.map((t) => t.label)).toEqual(['SCHED-1', 'No ticket'])
   })
 
   it('keeps projects and tickets in the order their newest session arrived', () => {

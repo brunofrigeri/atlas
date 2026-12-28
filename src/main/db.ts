@@ -339,6 +339,15 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_sessions_ticket ON sessions(ticket_id);
     `,
   },
+  {
+    name: '007_session_effort',
+    /*
+     * Reasoning effort, per session, beside the model it applies to. A plain column add, with no
+     * table rebuild: as far as the database is concerned effort is free-form, because which levels
+     * exist is the SDK's answer (`supportedModels()` reports them per model), not atlas's.
+     */
+    sql: `ALTER TABLE sessions ADD COLUMN effort TEXT;`,
+  },
 ]
 
 function applyMigrations(db: Db): number {

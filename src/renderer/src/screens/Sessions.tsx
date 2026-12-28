@@ -5,8 +5,10 @@ import type { SessionPlace } from '@shared/types'
 import { invoke } from '../bridge'
 import { errorMessage, useCommandQuery } from '../data'
 import { groupSessions } from '@shared/session-groups'
+import { useStartSession } from '../start-session'
 import { ago, usageSummary } from '../format'
 import { SessionTitle } from '../components/SessionTitle'
+import { useCollapse } from '../collapse'
 
 /**
  * Chat: every session in atlas, newest first, grouped by where it lives — project, then sub-project,
@@ -22,6 +24,8 @@ export function Sessions(): JSX.Element {
 
   const groups = useMemo(() => groupSessions(sessions ?? []), [sessions])
   const { data: projects } = useCommandQuery('projects.list', undefined)
+  const { start, busy: starting, error: startError } = useStartSession()
+  const { isOpen, toggle } = useCollapse('chat-screen')
 
   return (
     <div className="page">
@@ -32,53 +36,79 @@ export function Sessions(): JSX.Element {
 
       {error && <div className="errbox">{errorMessage(error)}</div>}
 
-      {sessions?.length === 0 && (
+      {projects?.length === 0 && (
         <div className="empty">
-          No sessions yet. Open a project and start one — it costs nothing until you send something.
+          No projects yet. Add one, and this is where its sessions will be.
         </div>
       )}
 
-      {(projects ?? []).map((project) => (
-        <CatchUp key={project.id} projectId={project.id} name={project.name} />
-      ))}
+      {startError && <div className="errbox">{startError}</div>}
 
-      {groups.map((project) =>
-        project.tickets.map((ticket) => (
-          <section key={`${project.projectId}/${ticket.ticketId}`} className="session-group">
+      {/*
+        * One block per project, driven by the project list rather than by the sessions — a project
+        * with no sessions at all still needs somewhere to start one, and that was exactly the
+        * project this screen used to say nothing about.
+        */}
+      {(projects ?? []).map((project) => {
+        const group = groups.find((candidate) => candidate.projectId === project.id)
+        return (
+          <section key={project.id} className="project-block">
             <div className="group-head">
-              <span className="nm">{project.projectName}</span>
-              <span className="muted"> › {ticket.label}</span>
+              <span className="nm">{project.name}</span>
               <span className="spacer" />
-              <span className="muted">{ticket.sessions.length}</span>
+              <button
+                className="btn sm primary"
+                disabled={starting}
+                onClick={() => void start(project.id)}
+                title="A session on the project itself — no ticket, no worktree"
+              >
+                + New session
+              </button>
             </div>
-            {ticket.sessions.map((session) => (
-            <div
-              key={session.id}
-              className="row r-session"
-              onClick={() => navigate(chatRoute(session))}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(chatRoute(session))}
-              role="button"
-              tabIndex={0}
-            >
-              <div>
-                <SessionTitle
-                  sessionId={session.id}
-                  title={session.title}
-                  className="nm"
-                />
-                <div className="mono muted">
-                  {session.ticketKey ?? 'no ticket'} · {session.state}
-                </div>
-              </div>
-              <div className="muted">{ago(session.lastActivityAt)}</div>
-              <div className="usage mono muted" style={{ gridColumn: 'span 2' }}>
-                {usageSummary(session.usage)}
-              </div>
-            </div>
-            ))}
+
+            <CatchUp projectId={project.id} name={project.name} />
+
+            {!group && <div className="muted pad">No sessions yet.</div>}
+
+            {group?.tickets.map((ticket) => {
+              const key = `${project.id}/${ticket.ticketId || 'none'}`
+              const open = isOpen(key, true)
+              return (
+                <section key={key} className="session-group">
+                  <button className="group-head" onClick={() => toggle(key, true)} aria-expanded={open}>
+                    <span className="twist">{open ? '▾' : '▸'}</span>
+                    <span className="muted">{ticket.label}</span>
+                    <span className="spacer" />
+                    <span className="muted">{ticket.sessions.length}</span>
+                  </button>
+                  {open &&
+                    ticket.sessions.map((session) => (
+                      <div
+                        key={session.id}
+                        className="row r-session"
+                        onClick={() => navigate(chatRoute(session))}
+                        onKeyDown={(e) => e.key === 'Enter' && navigate(chatRoute(session))}
+                        role="button"
+                        tabIndex={0}
+                      >
+                        <div>
+                          <SessionTitle sessionId={session.id} title={session.title} className="nm" />
+                          <div className="mono muted">
+                            {session.ticketKey ?? 'no ticket'} · {session.state}
+                          </div>
+                        </div>
+                        <div className="muted">{ago(session.lastActivityAt)}</div>
+                        <div className="usage mono muted" style={{ gridColumn: 'span 2' }}>
+                          {usageSummary(session.usage)}
+                        </div>
+                      </div>
+                    ))}
+                </section>
+              )
+            })}
           </section>
-        )),
-      )}
+        )
+      })}
     </div>
   )
 }

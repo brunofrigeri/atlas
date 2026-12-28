@@ -114,6 +114,15 @@ atlas never calls the model API itself.
 - `systemPrompt: { type:'preset', preset:'claude_code', append }`, `settingSources: ['user','project','local']`
   so the repo's CLAUDE.md / agents / skills / hooks load.
 - `agent` option = the role picker. `model` per sub-ticket, defaulting per project.
+- **Model and effort are per session, and the list is Claude Code's.** `sessions.models` asks the
+  running subprocess (`supportedModels()`) for the models and the effort levels each one accepts;
+  atlas keeps no list, because a hardcoded one offers models that are gone and hides the ones that
+  arrived. `sessions.setModel` writes both to the row — so a session set before its first prompt
+  starts on that model — and calls `setModel()` on a live session. Effort is a `query()` option with
+  no live setter, so a change to it lands at the next start and the transcript says so.
+- **Model, effort and mode live behind one chip** in the conversation header (`RunPicker`), not as a
+  row of dropdowns: they are set once and read never. The sidebar's *defaults for the next session*
+  (mode, role) are folded away for the same reason.
 - `canUseTool` → UI approval, may stay pending indefinitely.
 - **atlas is the permission authority, so atlas honours the mode.** Supplying `canUseTool` means the
   SDK asks about every tool call whatever `permissionMode` says — Claude Code's modes stop *it*
@@ -121,6 +130,9 @@ atlas never calls the model API itself.
   `acceptEdits` runs edits only, `default` and `plan` ask. Read per call, so switching the mode
   takes effect on the next tool. `AskUserQuestion` is never auto-allowed in any mode: it is not a
   permission, and "allowing" it without an answer hands the model an empty one.
+- **Session trees fold.** Project and ticket headings are buttons (`aria-expanded`); the project you
+  are in opens, the rest stay folded, and the exceptions you click are kept in `localStorage` — the
+  view's state, not the work's. Sessions with no ticket are one group, drawn last under the tickets.
 - The **default mode** is a stored setting (`sessions.defaultMode`), applied to new sessions *and* to
   every existing one when it changes — live sessions through the runner, idle ones recorded for
   their next start. A default that only reached sessions not created yet changed nothing the person

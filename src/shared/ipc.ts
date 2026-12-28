@@ -11,6 +11,8 @@
  */
 
 import type {
+  EffortLevel,
+  ModelChoice,
   ApprovalAnswer,
   AutoRebaseRun,
   BaseStatus,
@@ -193,6 +195,7 @@ export interface Commands {
       ticketId?: string | null
       title?: string
       model?: string
+      effort?: EffortLevel
       role?: string
       permissionMode?: PermissionMode
     },
@@ -211,6 +214,16 @@ export interface Commands {
   'sessions.send': [{ id: string; text: string }, void]
   'sessions.interrupt': [{ id: string }, void]
   'sessions.setPermissionMode': [{ id: string; mode: PermissionMode }, void]
+  /**
+   * The models this session can run on, with the effort levels each one accepts. Asked of the
+   * running subprocess; `warm` starts it first, which costs nothing until a prompt is sent.
+   */
+  'sessions.models': [{ sessionId: string; warm?: boolean }, ModelChoice[]]
+  /** Set the model and/or the effort. Empty string means "back to the default". */
+  'sessions.setModel': [
+    { id: string; model: string | ''; effort: EffortLevel | '' },
+    void,
+  ]
   /** Answers a parked `canUseTool`. Returns false when the approval is already gone. */
   'sessions.answer': [ApprovalAnswer, boolean]
   /** Resumes an interrupted session by its `sdkSessionId`. Never automatic (SPEC §5). */
