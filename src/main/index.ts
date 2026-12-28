@@ -12,7 +12,7 @@ import { closeDb, DB_PATH, openDb } from './db'
 import type { PullRequestRecord } from '@shared/types'
 import { sessionLink } from '@shared/session-route'
 import { seedPullRequestsForSmoke, startPrPolling, stopPrPolling } from './pr-poller'
-import { catchUpSession } from './session-service'
+import { backfillTicketLinks, catchUpSession } from './session-service'
 import { startReviewWatch } from './pr-review-service'
 import { appendTranscript, sweepLiveSessions, updateSession } from './store/sessions'
 import { writeLastSeen } from './today-service'
@@ -119,6 +119,19 @@ app.whenReady().then(() => {
   // log, and leave them interrupted — nothing auto-resumes (SPEC §5).
   const swept = sweepLiveSessions()
   if (swept > 0) console.log(`[atlas] ${swept} session(s) were interrupted by the last shutdown`)
+
+  /*
+   * Sessions that name a ticket but were never attached to one. Linking happens on send, so every
+   * session that was already running when atlas learned to read ticket keys would have stayed "No
+   * ticket" for ever — the key is in its name and in its first prompt, and nothing looked again.
+   *
+   * Not awaited: it reads the repository for each adoption, and the window should not wait on it.
+   */
+  void backfillTicketLinks()
+    .then((linked) => {
+      if (linked > 0) console.log(`[atlas] ${linked} session(s) were attached to their ticket`)
+    })
+    .catch((error) => console.error('[atlas] ticket backfill failed', error))
 
   // The index is derived from files on disk, which may have been edited or checked out while the
   // app was closed, so it is rebuilt here rather than trusted (SPEC §8).

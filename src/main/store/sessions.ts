@@ -301,6 +301,23 @@ export function listProjectSessions(projectId: string): Session[] {
   ).map(toSession)
 }
 
+/**
+ * Sessions that belong to no ticket and could: the backfill's input.
+ *
+ * Catch-up sessions are excluded — they are about every ticket and so about none of them.
+ */
+export function listUnlinkedSessions(): Session[] {
+  return (
+    openDb()
+      .prepare(
+        `SELECT * FROM sessions
+          WHERE ticket_id IS NULL AND target_kind != 'catchup'
+          ORDER BY last_activity_at DESC`,
+      )
+      .all() as SessionRow[]
+  ).map(toSession)
+}
+
 /** The project's catch-up session, if it has one. At most one exists (`catchUpSession`). */
 export function getCatchUpSession(projectId: string): Session | null {
   const row = openDb()

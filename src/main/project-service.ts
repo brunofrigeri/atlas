@@ -14,6 +14,7 @@ import * as git from './git'
 import { ensureConfig, excludeAtlasDir, expandHome, writeConfig } from './project-config'
 import {
   getProjectByRoot,
+  getProjectSummary,
   insertProject,
   listProjectSummaries,
   requireProject,
@@ -90,11 +91,18 @@ export function listProjects() {
 }
 
 export async function getProjectDetail(id: string): Promise<ProjectDetail> {
-  const project = requireProject(id)
+  // Throws for an unknown id before anything else runs, so the screen gets the same clear error it
+  // always did rather than an empty summary.
+  requireProject(id)
   touchProject(id)
   await refreshTicketStatuses(id)
 
+  const project = getProjectSummary(id)
+  if (!project) throw new Error(`no project ${id}`)
+
   return {
+    // The summary, not the bare row: it carries the usage totalled over *every* session in the
+    // project, including the ones that belong to no ticket.
     project,
     config: projectConfig(project.root),
     subProjects: listSubProjectSummaries(id),

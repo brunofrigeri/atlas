@@ -74,7 +74,8 @@ export interface HealthReport {
 
 /** Everything the Project screen needs in one round trip. */
 export interface ProjectDetail {
-  project: Project
+  /** The summary, so the screen's own totals are the ones the Projects list shows. */
+  project: ProjectSummary
   config: ProjectConfig
   subProjects: SubProjectSummary[]
   looseTickets: TicketSummary[]

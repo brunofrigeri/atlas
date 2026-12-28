@@ -21,6 +21,7 @@ import {
   deleteSession as deleteSessionRow,
   getCatchUpSession,
   insertSession,
+  listUnlinkedSessions,
   listProjectSessions,
   listSessionsForTicket,
   readTranscript,
@@ -85,11 +86,21 @@ export function createSession(input: {
  * checkout, and `targetKind` stays `project`: the association is for finding the work again, and
  * claiming a worktree the session is not in would be a lie the worktree gate then acts on.
  */
-async function linkSessionToTicket(id: string, prompt: string): Promise<void> {
+export async function linkSessionToTicket(id: string, ...hints: string[]): Promise<void> {
   const session = requireSession(id)
   if (session.ticketId || session.targetKind === 'catchup') return
 
-  const key = ticketKeyOf(prompt)
+  /*
+   * Every place the ticket could be named, in order of how sure it is: what was just typed, the
+   * name the session carries, and the first thing ever sent to it.
+   *
+   * The last one is why this takes a list. Linking only on send meant a session that was given
+   * `/work SCHED-4717` before atlas could read keys stayed "No ticket" for ever — the prompt was
+   * right there in its transcript, and nothing ever looked at it again.
+   */
+  const key = [...hints, session.title ?? '', firstPromptOf(id)]
+    .map((hint) => ticketKeyOf(hint))
+    .find((found) => found !== null)
   if (!key) return
 
   const project = requireProject(session.projectId)
@@ -104,6 +115,34 @@ async function linkSessionToTicket(id: string, prompt: string): Promise<void> {
   })
   bus.emit({ type: 'session.changed', sessionId: id })
   bus.emit({ type: 'ticket.changed', ticketId: ticket.id, projectId: project.id })
+}
+
+/** The first thing a person sent this session, which is usually what it is about. */
+function firstPromptOf(id: string): string {
+  return readTranscript(id).find((entry) => entry.kind === 'user')?.text ?? ''
+}
+
+/**
+ * Link every session that was already running before atlas could read a ticket key.
+ *
+ * Runs at boot, over ticketless sessions only, and is idempotent: a key that already has a ticket
+ * attaches to it rather than making a second one. Sequential on purpose — each adoption may read
+ * the repository for the branch, and the work here is a handful of sessions, once.
+ */
+export async function backfillTicketLinks(): Promise<number> {
+  let linked = 0
+  for (const session of listUnlinkedSessions()) {
+    const before = session.ticketId
+    try {
+      await linkSessionToTicket(session.id)
+    } catch {
+      // One session that cannot be linked — a repository that has moved, a ticket row that will
+      // not insert — must not stop the others, and must never stop the app from starting.
+      continue
+    }
+    if (requireSession(session.id).ticketId !== before) linked += 1
+  }
+  return linked
 }
 
 /**
@@ -230,6 +269,9 @@ export function renameSession(id: string, title: string): SessionSummary {
   const trimmed = title.trim()
   const updated = updateSession(id, { title: trimmed || null })
   bus.emit({ type: 'session.changed', sessionId: id })
+  // Naming a session `SCHED-4717` says what it is about as plainly as a prompt does. Not awaited:
+  // the rename has already happened, and the link lands as its own `session.changed`.
+  void linkSessionToTicket(id, trimmed).catch(() => undefined)
   return summarise(updated, pendingCount(id))
 }
 

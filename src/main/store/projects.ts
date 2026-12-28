@@ -167,7 +167,23 @@ export function listProjectSummaries(): ProjectSummary[] {
     )
     .all() as SummaryRow[]
 
-  return rows.map((row) => ({
+  return rows.map(toSummary)
+}
+
+/**
+ * One project's summary, from the same query.
+ *
+ * The project screen used to add up its sub-projects and one-off tickets instead, which quietly
+ * left out the project's own sessions: a project whose work happened in project sessions showed
+ * `Tokens —  Spend —` while the Projects list, reading this, showed what it had really cost. Two
+ * totals for the same thing, and the more detailed screen was the wrong one.
+ */
+export function getProjectSummary(id: string): ProjectSummary | null {
+  return listProjectSummaries().find((project) => project.id === id) ?? null
+}
+
+function toSummary(row: SummaryRow): ProjectSummary {
+  return {
     ...toProject(row),
     subProjectCount: row.sub_project_count,
     activeSubProjectCount: row.active_sub_project_count,
@@ -176,5 +192,5 @@ export function listProjectSummaries(): ProjectSummary[] {
     heldWorktreeCount: row.held_worktree_count,
     usage: usage(row),
     lastActivityAt: row.last_activity_at,
-  }))
+  }
 }

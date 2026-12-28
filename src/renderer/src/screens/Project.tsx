@@ -46,16 +46,14 @@ export function Project(): JSX.Element {
   if (isLoading || !data) return <div className="page"><div className="page-sub">Loading…</div></div>
 
   const { project, config, subProjects, looseTickets } = data
-  const usage = subProjects.reduce(
-    (total, sub) => total + sub.usage.totalCostUsd,
-    looseTickets.reduce((total, ticket) => total + ticket.usage.totalCostUsd, 0),
-  )
-  const tokenTotal =
-    subProjects.reduce((total, sub) => total + billedTokens(sub.usage), 0) +
-    looseTickets.reduce((total, ticket) => total + billedTokens(ticket.usage), 0)
-  const liveSessions =
-    subProjects.reduce((total, sub) => total + sub.liveSessionCount, 0) +
-    looseTickets.reduce((total, ticket) => total + ticket.liveSessionCount, 0)
+  /*
+   * Straight off the project, not added up from what is below it. Summing the sub-projects and
+   * one-off tickets silently left out the project's own sessions: a project whose work happened in
+   * project sessions read `Tokens —  Spend —` next to a session that had spent $18.97.
+   */
+  const usage = project.usage.totalCostUsd
+  const tokenTotal = billedTokens(project.usage)
+  const liveSessions = project.liveSessionCount
   const held =
     subProjects.reduce((total, sub) => total + sub.heldWorktreeCount, 0) +
     looseTickets.filter((ticket) => ticket.worktree?.state === 'held').length
