@@ -40,3 +40,8 @@ publish:
   provider: github
   owner: brunofrigeri
   repo: atlas
+  # Published, not drafted. electron-builder defaults to a draft, which uploads the artifacts and
+  # then leaves them invisible: nobody can download it and `electron-updater` cannot see the feed
+  # either, because a draft release is not served to unauthenticated clients. A tag is already the
+  # deliberate act — needing to go and press a button afterwards is how a release gets forgotten.
+  releaseType: release
