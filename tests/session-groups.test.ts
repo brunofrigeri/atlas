@@ -40,6 +40,7 @@ function place(over: Partial<SessionPlace> & { id: string }): SessionPlace {
     subProjectTitle: null,
     ticketKey: null,
     ticketTitle: null,
+    ticketStatus: null,
     ...over,
   }
 }
@@ -76,6 +77,21 @@ describe('groupSessions', () => {
     expect(groups[0]?.tickets.map((t) => t.label)).toEqual(['Catch-up', 'No ticket'])
   })
 
+  it('carries the ticket status onto the heading, and gives the other groups none', () => {
+    const groups = groupSessions([
+      place({ id: 'a', ticketId: 't1', ticketKey: 'SCHED-1', ticketStatus: 'in_review' }),
+      place({ id: 'b', targetKind: 'catchup' }),
+      // A loose session's row can carry a status from the DB join only if it has a ticket; this one
+      // does not, and a glyph on "No ticket" would claim a state nothing is in.
+      place({ id: 'c', ticketStatus: 'done' }),
+    ])
+    expect(groups[0]?.tickets.map((t) => [t.label, t.status])).toEqual([
+      ['SCHED-1', 'in_review'],
+      ['Catch-up', null],
+      ['No ticket', null],
+    ])
+  })
+
   it('puts the ticketless group last, under the tickets', () => {
     const groups = groupSessions([
       place({ id: 'loose' }),
@@ -95,7 +111,7 @@ describe('groupSessions', () => {
     expect(groups.map((g) => g.projectName)).toEqual(['atlas', 'chronos-mobile'])
   })
 
-  it('flattens in the order the rows are drawn, which is what ⌘1…⌘9 count', () => {
+  it('flattens in the order the rows are drawn, ignoring which of them are folded away', () => {
     const groups = groupSessions([
       place({ id: 'a', ticketId: 't1', ticketKey: 'SCHED-1' }),
       place({ id: 'b' }),

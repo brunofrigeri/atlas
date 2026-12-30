@@ -6,6 +6,8 @@ import { stopAllRunners } from './agent/session-runner'
 import { bus } from './bus'
 import { registerCommands } from './commands'
 import { startAutoRebaseWatch, stopAutoRebaseWatch } from './auto-rebase'
+import { startNotifications } from './notify'
+import { startUpdater } from './updater'
 import { reindexAllProjects } from './context-service'
 import { stopAllWatchers, watchAllProjects } from './context/watch'
 import { closeDb, DB_PATH, openDb } from './db'
@@ -21,6 +23,8 @@ const isDev = !app.isPackaged
 let heartbeat: NodeJS.Timeout | undefined
 let quitting = false
 let stopReviewWatch: (() => void) | undefined
+let stopNotifications: (() => void) | undefined
+let stopUpdater: (() => void) | undefined
 
 /**
  * A smoke run must never take the screen. These runs take dozens of screenshots over several
@@ -143,6 +147,12 @@ app.whenReady().then(() => {
   // pass while no window is open, so a backgrounded app costs no rate limit.
   startPrPolling()
   stopReviewWatch = startReviewWatch()
+  // Not under a smoke or selftest run: those drive real sessions through real approvals, and a
+  // screenshot pass should not leave a trail of desktop notifications behind it.
+  if (!headlessish) stopNotifications = startNotifications()
+  // Packaged builds only: a dev run has no release feed to compare itself against, and a smoke run
+  // must not start swapping its own binary mid-screenshot.
+  if (app.isPackaged && !headlessish) stopUpdater = startUpdater()
 
   registerCommands()
   const window = createWindow()
@@ -1170,6 +1180,8 @@ app.on('before-quit', (event) => {
   stopAutoRebaseWatch()
   stopPrPolling()
   stopReviewWatch?.()
+  stopNotifications?.()
+  stopUpdater?.()
   if (quitting) return
 
   // Each live session is a `claude` subprocess. Quitting without closing them leaves orphans

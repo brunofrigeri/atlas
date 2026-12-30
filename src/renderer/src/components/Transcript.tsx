@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { TranscriptEntry } from '@shared/types'
+import { namesOf, runsOf, type ToolEntry } from '@shared/transcript-runs'
 import { Markdown } from './Markdown'
 import { usd } from '../format'
 
@@ -22,9 +23,12 @@ const WINDOW = 200
  * height cache in the path of streaming text.
  */
 export function Transcript({
+  sessionId,
   entries,
   partial,
 }: {
+  /** Which conversation this is. Only used to reset the view when it changes — see below. */
+  sessionId: string
   entries: TranscriptEntry[]
   partial: string
 }): JSX.Element {
@@ -32,10 +36,13 @@ export function Transcript({
   const [unfolded, setUnfolded] = useState(false)
   // Reset when the conversation changes underneath — a different session must not inherit however
   // far back the last one had been unrolled.
+  //
+  // On the session, not on `entries[0].seq`: seq restarts at the same number in every session, so
+  // two conversations almost always share a first seq and the reset simply never fired.
   useEffect(() => {
     setShown(WINDOW)
     setUnfolded(false)
-  }, [entries[0]?.seq])
+  }, [sessionId])
 
   /*
    * `/clear` draws a line: above it is a conversation the model can no longer see, so by default
@@ -72,9 +79,15 @@ export function Transcript({
           above)
         </button>
       )}
-      {visible.map((entry) => (
-        <Entry key={entry.seq} entry={entry} />
-      ))}
+      {/* Consecutive tool calls are one row that opens, not twelve rows in the prose. Only runs of
+          tools are ever longer than one, so length is enough to tell the two apart. */}
+      {runsOf(visible).map((run) =>
+        run.length > 1 ? (
+          <ToolGroup key={run[0].seq} entries={run as ToolEntry[]} />
+        ) : (
+          <Entry key={run[0].seq} entry={run[0]} />
+        ),
+      )}
       {partial && (
         <div className="msg assistant">
           <div className="text">
@@ -144,7 +157,67 @@ function Entry({ entry }: { entry: TranscriptEntry }): JSX.Element | null {
   }
 }
 
-function ToolRow({ entry }: { entry: Extract<TranscriptEntry, { kind: 'tool' }> }): JSX.Element {
+/**
+ * A run of tool calls as one row: what was done, how it went, and nothing else until you ask.
+ *
+ * A turn that reads four files and runs three greps used to put seven rows in the middle of the
+ * conversation, between the question and the answer — the part worth reading pushed off screen by
+ * the bookkeeping of getting there. This is the bookkeeping, folded: the count, what kinds of
+ * command they were, and anything that failed, because a failure is the one thing in here that
+ * changes what you do next.
+ *
+ * Opening it gives back the individual rows, each of which still opens on its own.
+ */
+function ToolGroup({ entries }: { entries: ToolEntry[] }): JSX.Element {
+  /** `null` until somebody has an opinion, and from then on it is the answer. */
+  const [choice, setChoice] = useState<boolean | null>(null)
+
+  const pending = entries.some((entry) => entry.state === 'pending')
+  const failed = entries.filter((entry) => entry.state === 'error').length
+  const denied = entries.filter((entry) => entry.state === 'denied').length
+
+  /*
+   * Open while it is happening, folded once it is done — and whatever you last said, forever after.
+   *
+   * Work in progress is the one time these rows are the most interesting thing on screen: a session
+   * that has been silent for ten seconds should say what it is doing. When the run settles it folds
+   * itself away, which is the state this exists to produce.
+   */
+  const open = choice ?? pending
+
+  return (
+    <div className="tool-group">
+      <button className="tool-head" onClick={() => setChoice(!open)}>
+        <span className={groupDot(pending, failed, denied)} />
+        <span className="nm">
+          {entries.length} {entries.length === 1 ? 'command' : 'commands'}
+        </span>
+        <span className="mono muted">{namesOf(entries)}</span>
+        {failed > 0 && <span className="err">{failed} failed</span>}
+        {denied > 0 && <span className="muted">{denied} denied</span>}
+        <span className="spacer" />
+        <span className="muted">{open ? '−' : '+'}</span>
+      </button>
+      {open && (
+        <div className="tool-group-body">
+          {entries.map((entry) => (
+            <ToolRow key={entry.seq} entry={entry} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The run's state, by what matters most: still going, then what went wrong, then fine. */
+function groupDot(pending: boolean, failed: number, denied: number): string {
+  if (pending) return 'dot run'
+  if (failed > 0) return 'dot err'
+  if (denied > 0) return 'dot idle'
+  return 'dot ok'
+}
+
+function ToolRow({ entry }: { entry: ToolEntry }): JSX.Element {
   const [open, setOpen] = useState(false)
   const dot =
     entry.state === 'pending'

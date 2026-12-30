@@ -3,18 +3,44 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { sessionRoute } from '@shared/session-route'
 import { readPermissionMode, SETTING_KEYS } from '@shared/settings'
-import type { PermissionMode, SessionPlace, SessionSummary } from '@shared/types'
+import type { AuthKind, PermissionMode, SessionPlace, SessionSummary } from '@shared/types'
 import { invoke } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { Composer } from '../components/Composer'
 import { SessionTitle } from '../components/SessionTitle'
 import { Transcript } from '../components/Transcript'
 import { errorMessage, useCommandQuery } from '../data'
-import { ago, billedTokens, tokens, usageSummary, usd } from '../format'
-import { flatten, groupSessions, type ProjectGroup } from '@shared/session-groups'
+import { ago, billedTokens, TICKET_STATUS, tokens, usageSummary, usd } from '../format'
+import { RefreshStatuses } from '../components/RefreshStatuses'
+import { groupSessions, type ProjectGroup } from '@shared/session-groups'
 import { useSessionStream, useStreamStore } from '../session-stream'
 import { useCollapse } from '../collapse'
 import { RunPicker } from '../components/RunPicker'
+
+/**
+ * How close to the bottom still counts as following the tail. A few lines' worth: a reader who has
+ * nudged the wheel one notch is still reading the end, and a sub-pixel scroll height from a zoomed
+ * display should not count as having scrolled away.
+ */
+const STICK_WITHIN_PX = 80
+
+/**
+ * The credential chip's text. Short enough for a header that already carries a title, a path and
+ * the run picker — the full sentence from `describeAuth` is the chip's tooltip.
+ *
+ * `Personal` rather than `Inherited`: the question someone is actually asking when they glance at
+ * this is whose account is being spent, not which branch of a precedence table was taken.
+ */
+const AUTH_SHORT: Record<AuthKind, string> = {
+  bedrock: 'Bedrock',
+  vertex: 'Vertex',
+  foundry: 'Foundry',
+  'auth-token': 'Auth token',
+  'api-key': 'API key',
+  'oauth-token': 'OAuth token',
+  profile: 'Profile',
+  inherited: 'Personal',
+}
 
 /**
  * One sub-ticket (or one project) and its sessions: the sidebar of sessions, the conversation, the
@@ -39,10 +65,6 @@ export function Chat(): JSX.Element {
    */
   const all = useCommandQuery('sessions.all', undefined)
   const groups = useMemo(() => groupSessions(all.data ?? []), [all.data])
-  const here = useMemo(
-    () => flatten(groups).filter((session) => session.projectId === projectId),
-    [groups, projectId],
-  )
 
   /**
    * Opening a session means going to *its* route, not just swapping the query string: another
@@ -52,7 +74,13 @@ export function Chat(): JSX.Element {
   const open = useCallback(
     (session: SessionPlace) => {
       if (session.projectId === projectId && (session.ticketId ?? null) === (ticketId ?? null)) {
-        setParams({ session: session.id })
+        // Set the one param, keeping the rest: assigning a whole object replaces the query string,
+        // which is harmless only for as long as `session` is the only thing in it.
+        setParams((previous) => {
+          const next = new URLSearchParams(previous)
+          next.set('session', session.id)
+          return next
+        })
         return
       }
       navigate(sessionRoute(session))
@@ -68,22 +96,22 @@ export function Chat(): JSX.Element {
       (session) =>
         session.projectId === projectId && (session.ticketId ?? null) === (ticketId ?? null),
     )
-    if (first) setParams({ session: first.id }, { replace: true })
+    // `replace` because landing on a screen is not a navigation someone should have to press back
+    // through. The functional form for the same reason as `open`: keep whatever else is in the query.
+    if (first) {
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous)
+          next.set('session', first.id)
+          return next
+        },
+        { replace: true },
+      )
+    }
   }, [all.data, projectId, selected, setParams, ticketId])
 
-  // ⌘1…⌘9 switch between this project's sessions, in the order the sidebar draws them.
-  useEffect(() => {
-    // `KeyboardEvent` here is React's — the DOM one has to be named explicitly.
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (!event.metaKey || event.key < '1' || event.key > '9') return
-      const target = here[Number(event.key) - 1]
-      if (!target) return
-      event.preventDefault()
-      open(target)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [here, open])
+  // ⌘1…⌘9 lives in `SessionList`: the keys count the rows the sidebar actually draws, and which
+  // rows those are is the fold state, which that component owns.
 
   return (
     <div className="chat">
@@ -127,7 +155,82 @@ function SessionList({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const roles = useCommandQuery('sessions.roles', { projectId })
-  const { isOpen, toggle } = useCollapse('chat-tree')
+  const { isOpen, toggle, set, seed } = useCollapse('chat-tree')
+
+  /*
+   * The tree, in the order it is drawn: the project you are in first, whatever its last activity
+   * says. Sorted once and used for both the render below and the ⌘-number shortcuts, so the keys
+   * cannot disagree with the screen.
+   */
+  const tree = useMemo(
+    () =>
+      [...groups].sort(
+        (a, b) => Number(b.projectId === projectId) - Number(a.projectId === projectId),
+      ),
+    [groups, projectId],
+  )
+
+  /*
+   * Settle every project heading's fold while what it is showing is still on screen.
+   *
+   * The default below is "open if it is the project you are in", which is right on arrival and
+   * wrong a moment later: navigate into another project and the section you came from — never
+   * clicked, so nothing stored about it — folded itself behind you. Writing the state down the
+   * first time a heading is drawn means a default can depend on where you are without that
+   * dependency outliving the visit.
+   */
+  useEffect(() => {
+    seed(tree.map((project) => [project.projectId, project.projectId === projectId]))
+  }, [tree, projectId, seed])
+
+  /*
+   * Arriving in a different project opens its section.
+   *
+   * Only on an actual move, not on mount: a section you folded while working in that project is a
+   * choice, and re-opening it every time the screen mounts would overrule it. But following a
+   * session into a folded project has to show you where you landed — a selected row inside a
+   * collapsed heading is a screen that cannot say where you are.
+   */
+  const cameFrom = useRef<string | null>(null)
+  useEffect(() => {
+    if (cameFrom.current !== null && cameFrom.current !== projectId) set(projectId, true)
+    cameFrom.current = projectId
+  }, [projectId, set])
+
+  /*
+   * Exactly the session rows on screen, top to bottom — a folded project or ticket contributes
+   * none.
+   *
+   * This used to be `flatten(groups)` filtered to the project, which is the full list in storage
+   * order: with anything folded, or with another project's sessions above, the Nth key opened
+   * something other than the Nth visible row.
+   */
+  const visible = useMemo(() => {
+    const rows: SessionPlace[] = []
+    for (const project of tree) {
+      if (!isOpen(project.projectId, project.projectId === projectId)) continue
+      for (const ticket of project.tickets) {
+        if (!isOpen(`${project.projectId}/${ticket.ticketId || 'none'}`, true)) continue
+        rows.push(...ticket.sessions)
+      }
+    }
+    return rows
+  }, [tree, isOpen, projectId])
+
+  // ⌘1…⌘9 open the first nine of them.
+  useEffect(() => {
+    // `KeyboardEvent` here is React's — the DOM one has to be named explicitly.
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!event.metaKey || event.key < '1' || event.key > '9') return
+      const target = visible[Number(event.key) - 1]
+      if (!target) return
+      event.preventDefault()
+      onOpen(target)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [visible, onOpen])
+
   const [role, setRole] = useState('')
   /*
    * The mode every *new* session starts in, stored rather than per-session: someone who works in
@@ -142,6 +245,22 @@ function SessionList({
       .then((stored) => setMode(readPermissionMode(stored) ?? ''))
       .catch(() => setMode(''))
   }, [])
+
+  /**
+   * Tick a ticket off from the sidebar.
+   *
+   * `tickets.markDone` is the same call the boards make, worktree removal and all (SPEC §7.4) — the
+   * sidebar is a second doorway to it, not a second meaning of done.
+   */
+  async function markDone(id: string): Promise<void> {
+    setError('')
+    try {
+      await invoke('tickets.markDone', { id })
+      await client.invalidateQueries({ queryKey: ['sessions.all'] })
+    } catch (caught) {
+      setError(errorMessage(caught))
+    }
+  }
 
   async function start(): Promise<void> {
     setBusy(true)
@@ -171,6 +290,7 @@ function SessionList({
       <div className="sessions-head">
         <h2>Sessions</h2>
         {ticketId === null && <span className="tag">No ticket</span>}
+        <RefreshStatuses projectId={projectId} />
         <button className="btn sm" disabled={busy} onClick={() => void start()}>
           New
         </button>
@@ -234,8 +354,7 @@ function SessionList({
         * project you are in comes first whatever its last activity says — you are looking at it.
         */}
       <div className="session-rows">
-        {[...groups]
-          .sort((a, b) => Number(b.projectId === projectId) - Number(a.projectId === projectId))
+        {tree
           .map((project) => {
             // The project you are in starts open; the others start folded. A tree that opens with
             // every project expanded is a scroll, not an overview.
@@ -264,9 +383,37 @@ function SessionList({
                           aria-expanded={ticketOpen}
                         >
                           <span className="twist">{ticketOpen ? '▾' : '▸'}</span>
-                          <span className="nm">{ticket.label}</span>
+                          {/* Where the work has got to, in the same glyph the boards use. Without
+                              it the sidebar was the one place you work from all day that could not
+                              tell you whether the thing you are working on is still open. */}
+                          {ticket.status && (
+                            <span
+                              className={`si ${TICKET_STATUS[ticket.status].className}`}
+                              title={TICKET_STATUS[ticket.status].label}
+                            >
+                              {TICKET_STATUS[ticket.status].glyph}
+                            </span>
+                          )}
+                          <span
+                            className={ticket.status === 'done' ? 'nm muted' : 'nm'}
+                            title={ticket.status ? TICKET_STATUS[ticket.status].label : undefined}
+                          >
+                            {ticket.label}
+                          </span>
                           <span className="muted">{ticket.sessions.length}</span>
                         </button>
+                        {/* Mark it done from here: this is where you are when you finish, and
+                            walking back out to the board to tick a box is the step people skip —
+                            which is how a board goes stale. Hidden once it *is* done. */}
+                        {ticket.ticketId && ticket.status !== 'done' && (
+                          <button
+                            className="tree-done"
+                            title="Mark done — the worktree is removed if nothing would be lost"
+                            onClick={() => void markDone(ticket.ticketId)}
+                          >
+                            ✓
+                          </button>
+                        )}
                         {ticketOpen &&
                           ticket.sessions.map((session) => (
                             <div
@@ -364,7 +511,48 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
    * In a frame, not synchronously: the rows for a freshly seeded session are not in the DOM yet when
    * this runs, so scrolling now would scroll to where the bottom used to be.
    */
+  /*
+   * Tell main which conversation is on screen, so it does not notify about this one (`notify.ts`).
+   * Cleared on unmount: leaving the chat means nothing is being watched, and a stale id here would
+   * silence the very session someone navigated away from.
+   */
   useEffect(() => {
+    void invoke('app.watching', { sessionId }).catch(() => {
+      /* a missed suppression hint is one extra notification, never a broken screen */
+    })
+    return () => {
+      void invoke('app.watching', { sessionId: null }).catch(() => undefined)
+    }
+  }, [sessionId])
+
+  /*
+   * Whether the view is following the tail. Tracked from the scroll event rather than measured when
+   * a delta arrives: by the time this effect runs React has already committed the new row, so
+   * `scrollHeight` has grown and someone who *was* at the bottom now measures as far from it. The
+   * only honest moment to read the distance is when the user themselves last moved.
+   */
+  const stuck = useRef(true)
+  useEffect(() => {
+    const body = bottom.current?.parentElement
+    if (!body) return
+    const onScroll = () => {
+      stuck.current = body.scrollHeight - body.scrollTop - body.clientHeight <= STICK_WITHIN_PX
+    }
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => body.removeEventListener('scroll', onScroll)
+  }, [])
+
+  const arrived = useRef('')
+  useEffect(() => {
+    // Arriving at a session always lands at the bottom; a delta only follows the tail if the reader
+    // is already on it. Scrolling up is how you read what just went past, and the next token of a
+    // streaming reply used to yank it straight back down.
+    if (arrived.current !== sessionId) {
+      arrived.current = sessionId
+      stuck.current = true
+    } else if (!stuck.current) {
+      return
+    }
     const frame = requestAnimationFrame(() => bottom.current?.scrollIntoView({ block: 'end' }))
     return () => cancelAnimationFrame(frame)
   }, [sessionId, stream.entries.length, stream.partial, stream.pending.length])
@@ -455,13 +643,24 @@ function Conversation({ sessionId }: { sessionId: string }): JSX.Element {
         {/* Model, effort and permission mode, behind one chip (`RunPicker`). */}
         {session && <RunPicker session={session} />}
         {/* Which credential this session uses, by name. Never the value. */}
-        {detail.data && <span className="muted">{detail.data.authLabel}</span>}
+        {detail.data && (
+          <span
+            className={
+              detail.data.authKind === 'inherited' ? 'chip cred personal' : 'chip cred'
+            }
+            // The chip is the short form; the full sentence — which names the profile or the
+            // gateway — is what `describeAuth` wrote, and it does not fit in a header.
+            title={detail.data.authLabel}
+          >
+            {AUTH_SHORT[detail.data.authKind]}
+          </span>
+        )}
       </header>
 
       <ContextInspector sessionId={sessionId} projectId={session?.projectId ?? ''} />
 
       <div className="convo-body">
-        <Transcript entries={stream.entries} partial={stream.partial} />
+        <Transcript sessionId={sessionId} entries={stream.entries} partial={stream.partial} />
         {stream.pending.map((approval) => (
           <ApprovalCard key={approval.id} approval={approval} />
         ))}

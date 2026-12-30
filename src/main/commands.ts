@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execa } from 'execa'
 import { COMMAND_PREFIX, type CommandName, type Commands } from '@shared/ipc'
 import { DB_PATH, getSchemaVersion, openDb } from './db'
+import { saveAttachment } from './attachments'
 import { autoRebaseProject } from './auto-rebase'
 import { openDraftPr, prStateOf, retargetPr } from './pr-service'
 import { baseStatusesOf, baseStatusOf } from './base-status'
@@ -26,6 +27,7 @@ import {
   getProjectDetail,
   getSubProjectDetail,
   listProjects,
+  refreshTicketStatuses,
   setProjectConfig,
   setTicketStatus,
 } from './project-service'
@@ -73,6 +75,8 @@ import {
 } from './session-service'
 import { listAllSessions, requireSession, updateSession } from './store/sessions'
 import { getSetting, setSetting } from './store/settings'
+import { setWatchedSession } from './notify'
+import { checkForUpdate, installUpdate, updateStatus } from './updater'
 import { deleteTicket, requireTicket, updateTicket } from './store/tickets'
 import { requireWorktree } from './store/worktrees'
 import {
@@ -110,6 +114,11 @@ const handlers: Handlers = {
   'settings.get': ({ key }) => getSetting(key),
 
   'settings.set': ({ key, value }) => setSetting(key, value),
+  'app.watching': ({ sessionId }) => setWatchedSession(sessionId),
+
+  'update.status': () => updateStatus(),
+  'update.check': () => checkForUpdate(),
+  'update.install': () => installUpdate(),
 
   // ---------- projects ----------
 
@@ -183,6 +192,7 @@ const handlers: Handlers = {
   },
 
   'tickets.setStatus': ({ id, status }) => setTicketStatus(id, status),
+  'tickets.refreshStatuses': ({ projectId }) => refreshTicketStatuses(projectId),
   'tickets.markDone': ({ id }) => markTicketDone(id, 'manual'),
 
   'tickets.baseStatus': async ({ id }) => {
@@ -255,6 +265,7 @@ const handlers: Handlers = {
   'sessions.setDefaultMode': ({ mode }) => setDefaultPermissionMode(mode),
   'sessions.get': ({ id }) => getSessionDetail(id),
   'sessions.send': ({ id, text }) => sendToSession(id, text),
+  'sessions.attach': ({ sessionId, name, bytes }) => saveAttachment({ sessionId, name, bytes }),
   'sessions.interrupt': ({ id }) => interruptSession(id),
   'sessions.setPermissionMode': async ({ id, mode }) => {
     const runner = getRunner(id)

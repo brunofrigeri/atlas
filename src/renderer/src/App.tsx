@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type JSX } from 'react'
 import { createHashRouter, NavLink, Outlet, RouterProvider, useNavigate } from 'react-router-dom'
+import { sessionRoute } from '@shared/session-route'
 import { invoke, useAtlasEvents } from './bridge'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient, useLiveInvalidation } from './data'
 import { useSessionEvents } from './session-stream'
+import { useUpdateStatus } from './update'
 import { KeyboardMap } from './components/KeyboardMap'
 import { Palette } from './components/Palette'
 import { Chat } from './screens/Chat'
@@ -72,7 +74,26 @@ function Shell(): JSX.Element {
       navigate(to)
   }, [navigate])
 
-  useAtlasEvents(() => setReady(true))
+  /*
+   * A clicked notification opens the session it was about.
+   *
+   * In the shell rather than on a screen: the notification is very often clicked while atlas is on
+   * some other screen entirely, or in the background, which is the whole point of it. Main sends the
+   * session id and nothing else, so the route is computed here, from the same `sessionRoute` the
+   * sidebar uses.
+   */
+  useAtlasEvents((event) => {
+    setReady(true)
+    if (event.type !== 'notify.activate') return
+    void invoke('sessions.all', undefined)
+      .then((sessions) => {
+        const place = sessions.find((session) => session.id === event.sessionId)
+        if (place) navigate(sessionRoute(place))
+      })
+      .catch(() => {
+        /* the window is focused either way; a failed lookup just leaves you where you were */
+      })
+  })
   useLiveInvalidation()
   // Mounted once, in the shell: a transcript must keep arriving while you are on another screen,
   // or coming back to a running session would show a hole where the turn was.
@@ -103,6 +124,28 @@ function Shell(): JSX.Element {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [navigate])
+
+  /*
+   * Swallow every file dropped anywhere that is not asking for one.
+   *
+   * A browser's default for a dropped file is to navigate to it, and in a desktop app that means an
+   * aim one inch wide of the composer replaces the entire window with a PNG — with no back button,
+   * because the app is gone. The composer calls `preventDefault` on its own drops; this is the
+   * floor under everywhere else, and it does nothing but refuse.
+   */
+  useEffect(() => {
+    const stop = (event: DragEvent): void => {
+      if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) {
+        event.preventDefault()
+      }
+    }
+    window.addEventListener('dragover', stop)
+    window.addEventListener('drop', stop)
+    return () => {
+      window.removeEventListener('dragover', stop)
+      window.removeEventListener('drop', stop)
+    }
+  }, [])
 
   return (
     <div className="app">
@@ -135,6 +178,8 @@ function Shell(): JSX.Element {
             connecting…
           </span>
         )}
+        {/* Only once a build is actually on disk and waiting. Nothing is said while it downloads. */}
+        <UpdateReady />
         <button className="btn sm" onClick={() => setPalette(true)} title="Command palette  ⌘K">
           ⌘K
         </button>
@@ -153,6 +198,31 @@ function Shell(): JSX.Element {
       {palette && <Palette onClose={() => setPalette(false)} />}
       {keys && <KeyboardMap onClose={() => setKeys(false)} />}
     </div>
+  )
+}
+
+/**
+ * The one piece of update UI anybody sees without going looking: a chip in the top bar, once a new
+ * version is downloaded and waiting.
+ *
+ * Silent until then. A progress bar for a download nobody asked for is noise, and the whole promise
+ * of this feature is that it happens without attention.
+ *
+ * Clicking goes to Diagnostics rather than restarting on the spot — the restart has a condition
+ * (no live session), and a chip is not the place to explain a refusal.
+ */
+function UpdateReady(): JSX.Element | null {
+  const { status } = useUpdateStatus()
+  const navigate = useNavigate()
+  if (status?.state !== 'ready') return null
+  return (
+    <button
+      className="btn sm"
+      onClick={() => navigate('/health')}
+      title={`Version ${status.availableVersion} is downloaded and waiting`}
+    >
+      Update ready
+    </button>
   )
 }
 

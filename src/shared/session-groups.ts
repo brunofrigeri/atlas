@@ -1,4 +1,4 @@
-import type { SessionPlace } from './types'
+import type { SessionPlace, TicketStatus } from './types'
 
 /**
  * Sessions, sectioned by the work they belong to: project → ticket → the sessions on that ticket.
@@ -16,6 +16,11 @@ export interface TicketGroup {
   ticketId: string
   /** What the heading reads: the ticket key, or the sub-project and key together. */
   label: string
+  /**
+   * Where the ticket has got to, for the glyph on the heading. `null` for the groups that are not a
+   * ticket at all — "No ticket" and "Catch-up" — which have no status to be at.
+   */
+  status: TicketStatus | null
   sessions: SessionPlace[]
 }
 
@@ -50,14 +55,25 @@ export function groupSessions(sessions: SessionPlace[]): ProjectGroup[] {
     const ticketId = session.ticketId ?? (session.targetKind === 'catchup' ? 'catchup' : '')
     let ticket = project.tickets.find((group) => group.ticketId === ticketId)
     if (!ticket) {
-      ticket = { ticketId, label: labelOf(session), sessions: [] }
+      ticket = {
+        ticketId,
+        label: labelOf(session),
+        // Only a real ticket has one: `''` is the loose-ends heading and `catchup` is about every
+        // ticket at once, so neither gets a glyph that would imply one state.
+        status: session.ticketId ? session.ticketStatus : null,
+        sessions: [],
+      }
       project.tickets.push(ticket)
     }
     ticket.sessions.push(session)
   }
 
-  // `flat` is built after grouping, not during: it has to be the order the rows are *drawn* in, so
-  // that ⌘1…⌘9 land on the row the person is counting down to.
+  // `flat` is built after grouping, not during: it has to be the order the rows are *drawn* in,
+  // which is what the count on a project heading is counting.
+  //
+  // It is deliberately *not* what ⌘1…⌘9 index. Those count the rows actually on screen, and a
+  // folded project or ticket draws none of its sessions — so the sidebar derives its own list from
+  // the fold state (`Chat.tsx`). This one ignores folding by design.
   for (const project of projects.values()) {
     // The sessions that belong to no ticket go last whatever their last activity says. They are one
     // heading of loose ends; a ticket you are working on should not sit underneath them.
