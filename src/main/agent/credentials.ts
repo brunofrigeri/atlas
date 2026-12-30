@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
+import type { AuthDescription, AuthKind } from '@shared/types'
 import { expandHome } from '../project-config'
 
 /**
@@ -37,21 +38,9 @@ import { expandHome } from '../project-config'
 
 const run = promisify(execFile)
 
-export type AuthKind =
-  | 'bedrock'
-  | 'vertex'
-  | 'foundry'
-  | 'auth-token'
-  | 'api-key'
-  | 'oauth-token'
-  | 'profile'
-  | 'inherited'
-
-export interface AuthDescription {
-  kind: AuthKind
-  /** One line for the UI. Names the mechanism and, where it is not a secret, the selector. */
-  label: string
-}
+// `AuthKind` and `AuthDescription` live in `shared/types.ts`: the renderer has to be able to tell a
+// personal sign-in from a work credential, and it cannot import from main.
+export type { AuthDescription, AuthKind } from '@shared/types'
 
 export interface ResolvedEnv {
   /** Ready to spread into the SDK's `env`. Contains secrets — never log, never persist, never IPC. */

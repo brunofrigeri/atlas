@@ -278,6 +278,7 @@ export async function getSessionDetail(id: string): Promise<SessionDetail> {
     transcript: readTranscript(id),
     pending: getRunner(id)?.pendingApprovals() ?? [],
     authLabel: auth.label,
+    authKind: auth.kind,
   }
 }
 

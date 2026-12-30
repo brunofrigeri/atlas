@@ -1000,10 +1000,37 @@ details.grp .inner {
 }
 
 .tool,
-.thought {
+.thought,
+.tool-group {
   border: 1px solid var(--hair);
   border-radius: 8px;
   background: var(--raise);
+}
+
+/*
+ * The commands of one turn, folded into a single row.
+ *
+ * The rows inside lose their own frame: a bordered card inside a bordered card reads as two levels
+ * of structure where there is one, and with seven of them it reads as a stack of unrelated things
+ * again — which is what the group exists to stop. A rule between them is enough to separate them.
+ */
+.tool-group-body {
+  border-top: 1px solid var(--hair);
+}
+
+.tool-group-body .tool {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.tool-group-body .tool + .tool {
+  border-top: 1px solid var(--hair);
+}
+
+/* Indented under the head, so an expanded command still reads as one of the group's. */
+.tool-group-body .tool-head {
+  padding-left: 22px;
 }
 
 .tool-head {
@@ -1222,6 +1249,30 @@ details.grp .inner {
   min-width: 0;
 }
 
+/* A file held over the box. The accent outline is the same one focus uses — this *is* where the
+   drop will land, and inventing a second colour for it would say it lands somewhere else. */
+.composer-box.over .prompt {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/*
+ * What the box is doing: taking a drop, or copying one. Floated over the top edge rather than
+ * pushed in above, so the composer does not change height and shove the transcript around at the
+ * exact moment someone is aiming at it.
+ */
+.dropnote {
+  position: absolute;
+  right: 8px;
+  top: -9px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--paper);
+  font-size: 11px;
+  pointer-events: none;
+}
+
 .composer .prompt {
   position: relative;
   width: 100%;
@@ -1264,6 +1315,30 @@ details.grp .inner {
   margin: 0;
 }
 
+/*
+ * Lists in the message box.
+ *
+ * TipTap ships no styles, so without this a bullet list is a stack of unmarked paragraphs — the
+ * structure would be in the document and invisible on screen, which is worse than not having it.
+ * The indent is deliberately narrow: the box is a prompt, not a document, and a 40px browser
+ * default would push a nested item halfway across it.
+ */
+.composer .prompt-input ul,
+.composer .prompt-input ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* The marker is the only thing here that is not the writer's words, so it is drawn as quietly as
+   the `@` and `/` sigils are. */
+.composer .prompt-input li::marker {
+  color: var(--muted);
+}
+
+.composer .prompt-input li > p {
+  margin: 0;
+}
+
 /* Placeholder: ProseMirror leaves the paragraph empty, so the text is drawn from CSS. */
 .composer .prompt-input p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
@@ -1294,6 +1369,18 @@ details.grp .inner {
 
 .pill.file {
   color: var(--info);
+}
+
+/*
+ * A command typed by hand, still text.
+ *
+ * Deliberately the same colour as the command pill and *not* the same shape: this one is live text
+ * you can still edit a letter at a time, and dressing it as a pill would promise a caret behaviour
+ * it does not have.
+ */
+.composer .prompt-input .cmd-text {
+  color: var(--accent);
+  font-family: var(--font-mono);
 }
 
 .pill-sigil {
@@ -1424,6 +1511,25 @@ details.grp .inner {
 .chip.topic {
   color: var(--purple);
   border-color: color-mix(in srgb, var(--purple) 40%, var(--hair));
+}
+
+/*
+ * Which credential a session spends. Quiet by default — a project that has chosen its credential
+ * has nothing to warn about, and a header full of coloured chips teaches you to stop reading them.
+ */
+.chip.cred {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/*
+ * Except when it is the machine's own sign-in. Accent, not `--err`: running on your personal
+ * account is the default for every project that has not configured an `env`, so it is worth
+ * noticing and is not an error.
+ */
+.chip.cred.personal {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--hair));
 }
 
 .ctx-search {
@@ -2151,6 +2257,46 @@ details.grp .inner {
   border-left: 1px solid var(--hair);
   margin-left: 9px;
   padding-left: 5px;
+  /* For the ✓, which sits on the heading's own line rather than below it. */
+  position: relative;
+}
+
+/* The status glyph on a ticket heading, in the column the twisty leaves. */
+.tree-sub .si {
+  width: 12px;
+  text-align: center;
+  flex: none;
+}
+
+/*
+ * Mark done, parked at the right end of the heading.
+ *
+ * Absolute rather than a flex child: `.tree-sub` is the whole clickable heading, and a button
+ * nested inside another button is not a thing the DOM allows. Quiet until the row is under the
+ * pointer — it is an action you take once per ticket, and a tick on every heading all the time
+ * reads as a checklist of things already finished.
+ */
+.tree-done {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  padding: 2px 5px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--muted);
+  font: inherit;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.tree-ticket:hover .tree-done,
+.tree-done:focus-visible {
+  opacity: 1;
+}
+
+.tree-done:hover {
+  color: var(--ok);
 }
 
 .tree-sub {
