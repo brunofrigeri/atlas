@@ -8,7 +8,7 @@ import {
   type MutableRefObject,
 } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import type { Editor } from '@tiptap/core'
+import type { Editor, JSONContent } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import type { SlashCommand as SlashCommandItem } from '@shared/types'
@@ -17,7 +17,9 @@ import { COMMAND_NODE, docToPrompt, FILE_NODE, type PromptNode } from '@shared/p
 import { invoke } from '../bridge'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCommandQuery } from '../data'
+import { clearDraft, readDraft, writeDraft } from '../draft'
 import { FileReference, SlashCommand } from './prompt/prompt-nodes'
+import { CommandHighlight } from './prompt/command-highlight'
 
 /**
  * The message box: a TipTap editor, so a file reference and a slash command are *nodes* rather than
@@ -26,9 +28,14 @@ import { FileReference, SlashCommand } from './prompt/prompt-nodes'
  * Everything the model receives still comes out as text (`docToPrompt`) — the pills are how the
  * prompt reads on screen, not a different protocol.
  *
- * Only prose extensions are enabled. Bold, code, headings and lists are deliberately off: their
- * input rules would eat the markdown someone types *for the model* — `**important**` would become
- * bold text and serialise back as `important`, silently dropping the emphasis from the prompt.
+ * Lists are on, and they are the one kind of formatting that is: typing `- ` starts a bullet,
+ * `1. ` a numbered item, and Tab / Shift+Tab move an item in and out. Structure is the part of a
+ * prompt that carries meaning — a list of five things asked as five bullets is read as five things
+ * — and `docToPrompt` sends them back out as markdown, so nothing is lost on the way.
+ *
+ * Bold, code, headings and blockquote stay off. Their input rules would eat the markdown someone
+ * types *for the model*: `**important**` would become bold text and serialise back as `important`,
+ * silently dropping the emphasis from the prompt.
  */
 
 /**
@@ -37,6 +44,13 @@ import { FileReference, SlashCommand } from './prompt/prompt-nodes'
  * which this did before, hides commands the project owns.
  */
 const VISIBLE_ROWS = 24
+
+/**
+ * How long after the last keystroke the draft is written. Long enough that typing a sentence is one
+ * write rather than forty, short enough that nothing plausible happens between the last character
+ * and navigating away.
+ */
+const SAVE_AFTER_MS = 400
 
 export function Composer({
   sessionId,
@@ -60,6 +74,11 @@ export function Composer({
   const [cursor, setCursor] = useState(0)
   const [files, setFiles] = useState<string[]>([])
   const [empty, setEmpty] = useState(true)
+  /** How many files are being copied right now, and why the last attempt failed. */
+  const [attaching, setAttaching] = useState(0)
+  const [attachError, setAttachError] = useState('')
+  /** Whether something draggable is over the box, for the drop outline. */
+  const [over, setOver] = useState(false)
   const client = useQueryClient()
 
   /*
@@ -87,6 +106,22 @@ export function Composer({
       })
   }, [token?.kind, sessionId, client])
 
+  /**
+   * Every name and alias this session will actually run, for the highlighter.
+   *
+   * Aliases included because typing `/cost` runs `/usage`: a command that works has to *look* like
+   * one, or the highlight becomes a thing you learn to distrust.
+   */
+  const commandNames = useRef<Set<string>>(new Set())
+  commandNames.current = useMemo(() => {
+    const names = new Set<string>()
+    for (const command of commands.data ?? []) {
+      names.add(command.name.toLowerCase())
+      for (const alias of command.aliases ?? []) names.add(alias.toLowerCase())
+    }
+    return names
+  }, [commands.data])
+
   // The menu's state has to be readable from a ProseMirror keymap, which is built once and does not
   // see React state. A ref is the bridge.
   const menu = useRef<{ token: CompletionToken | null; options: Option[]; cursor: number }>({
@@ -100,14 +135,11 @@ export function Composer({
       StarterKit.configure({
         blockquote: false,
         bold: false,
-        bulletList: false,
         code: false,
         codeBlock: false,
         heading: false,
         horizontalRule: false,
         italic: false,
-        listItem: false,
-        orderedList: false,
         strike: false,
         link: false,
       }),
@@ -117,17 +149,77 @@ export function Composer({
       }),
       FileReference,
       SlashCommand,
+      // Reads the ref, not a captured value: the extension is built once and the command list
+      // arrives a second later.
+      CommandHighlight.configure({ names: () => commandNames.current }),
     ],
     editorProps: {
       attributes: { class: 'prompt-input' },
       handleKeyDown: (_view, event) => handleKeyDown(event),
+      handleDrop: (_view, event) => takeFiles((event as DragEvent).dataTransfer),
+      handlePaste: (_view, event) => takeFiles(event.clipboardData),
     },
     onUpdate: ({ editor: current }) => {
       setEmpty(current.isEmpty)
       resync(current)
+      saveSoon(current)
     },
     onSelectionUpdate: ({ editor: current }) => resync(current),
   })
+
+  /*
+   * The draft survives leaving the screen.
+   *
+   * Every screen unmounts on navigation (`App.tsx`), and the draft lives in the editor rather than
+   * in React state — deliberately, see the screen's `send` — so without this it dies with the
+   * component. What is stored is `getJSON()`, not text: the pills have to come back as pills.
+   *
+   * `owner` is which session the content in the box belongs to. It is not always `sessionId`: the
+   * conversation is not keyed by session, so switching sessions in the sidebar hands this same
+   * editor instance a new `sessionId`, and a draft written under the new id would be the *previous*
+   * session's message.
+   */
+  const owner = useRef<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const flush = useCallback((current: Editor | null): void => {
+    if (timer.current) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    const id = owner.current
+    if (!current || !id) return
+    writeDraft(id, current.isEmpty ? null : (current.getJSON() as JSONContent))
+  }, [])
+
+  const saveSoon = useCallback(
+    (current: Editor): void => {
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => {
+        timer.current = null
+        flush(current)
+      }, SAVE_AFTER_MS)
+    },
+    [flush],
+  )
+
+  useEffect(() => {
+    if (!editor || owner.current === sessionId) return
+    // Hand the outgoing session its draft before taking the box away from it.
+    if (owner.current) flush(editor)
+    owner.current = sessionId
+    const stored = readDraft(sessionId)
+    // `emitUpdate: false` so restoring does not fire `onUpdate` and immediately rewrite what was
+    // just read back out again.
+    if (stored) editor.commands.setContent(stored, { emitUpdate: false })
+    else editor.commands.clearContent()
+    setEmpty(editor.isEmpty)
+  }, [editor, sessionId, flush])
+
+  // Unmount is the case this whole mechanism exists for: navigating away is what used to lose it.
+  useEffect(() => {
+    return () => flush(editor)
+  }, [editor, flush])
 
   /** The text before the caret, with pills already in their token form — what `tokenAt` reads. */
   function textBeforeCaret(current: Editor): string {
@@ -245,6 +337,46 @@ export function Composer({
       }
     }
 
+    /*
+     * Tab indents, once the completion menu above has had its turn at it.
+     *
+     * In a list it moves the item a level in or out, which is what Tab means in every editor that
+     * has lists. Anywhere else it inserts a real tab rather than walking the focus out of the box —
+     * `docToPrompt` strips indentation that is only typed, so this is free to be literal.
+     *
+     * Shift+Tab outside a list is left alone: it is how you get back out of the composer.
+     */
+    if (event.key === 'Tab' && current) {
+      if (current.isActive('listItem')) {
+        const moved = event.shiftKey
+          ? current.chain().focus().liftListItem('listItem').run()
+          : current.chain().focus().sinkListItem('listItem').run()
+        // The first item of a list cannot sink — there is nothing above it to sink under. Swallow
+        // the key anyway: moving focus out of the box is not what the press meant.
+        if (!moved && event.shiftKey) return false
+        return true
+      }
+      if (!event.shiftKey) {
+        current.commands.insertContent('\t')
+        return true
+      }
+      return false
+    }
+
+    /*
+     * Enter in a list makes the next item instead of sending. Writing a three-item list is the
+     * whole point of having lists, and it is not possible if the first Enter posts the message.
+     *
+     * The way out is the one every editor uses: Enter on an empty item lifts you out of the list,
+     * so Enter-Enter ends the list and the next Enter sends. ⌘Enter still sends from anywhere,
+     * which is the escape hatch for someone who does not want to count their keystrokes.
+     */
+    if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && current?.isActive('listItem')) {
+      const split = current.chain().focus().splitListItem('listItem').run()
+      if (!split) current.chain().focus().liftListItem('listItem').run()
+      return true
+    }
+
     // Enter sends, Shift+Enter is a newline, ⌘Enter sends too.
     if (event.key === 'Enter' && (event.metaKey || !event.shiftKey)) {
       send()
@@ -253,14 +385,76 @@ export function Composer({
     return false
   }
 
+  /**
+   * Files dropped on the box, or pasted into it.
+   *
+   * Returns whether the event was ours. `false` lets ProseMirror do what it always did — a dropped
+   * URL, a paste of text — so this only ever takes over when there are actual files involved.
+   *
+   * The work itself cannot be awaited here (ProseMirror wants a synchronous verdict), so it is
+   * started and the event is claimed. The pills appear a moment later, which is also roughly how
+   * long reading a screenshot off disk takes.
+   */
+  function takeFiles(data: DataTransfer | null): boolean {
+    const dropped = [...(data?.files ?? [])]
+    if (dropped.length === 0) return false
+    void attach(dropped)
+    return true
+  }
+
+  const attach = useCallback(
+    async (dropped: File[]): Promise<void> => {
+      if (!editor) return
+      setAttaching(dropped.length)
+      setAttachError('')
+      try {
+        for (const file of dropped) {
+          /*
+           * The bytes, not the path. Electron stopped exposing `File.path` to the renderer, and a
+           * pasted screenshot never had one — copying is the only route that works for both, and it
+           * is the route that keeps the prompt valid after the original is moved or deleted.
+           */
+          const bytes = new Uint8Array(await file.arrayBuffer())
+          const path = await invoke('sessions.attach', {
+            sessionId,
+            name: file.name || 'pasted',
+            bytes,
+          })
+          // The same pill the `@` menu inserts: an attachment is a file reference, and the model
+          // reads it as the identical `@path`. One mechanism, not two.
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              { type: FILE_NODE, attrs: { path } },
+              { type: 'text', text: ' ' },
+            ])
+            .run()
+        }
+      } catch (caught) {
+        setAttachError(caught instanceof Error ? caught.message : String(caught))
+      } finally {
+        setAttaching(0)
+      }
+    },
+    [editor, sessionId],
+  )
+
   const send = useCallback((): void => {
     if (!editor) return
     const prompt = docToPrompt(editor.getJSON() as PromptNode)
     if (!prompt) return
     editor.commands.clearContent(true)
     setEmpty(true)
+    // Sent is not a draft. The pending timer goes with it, or it would write the cleared box back a
+    // moment later — harmless, but it would also undo a `restoreRef` that lands in between.
+    if (timer.current) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    clearDraft(sessionId)
     onSend(prompt)
-  }, [editor, onSend])
+  }, [editor, onSend, sessionId])
 
   useEffect(() => {
     if (!restoreRef) return
@@ -276,14 +470,40 @@ export function Composer({
     }
   }, [editor, restoreRef])
 
-  // The placeholder depends on whether a turn is running, and the extension is built once.
+  /*
+   * Nudge the view when something outside the document changes what it should draw.
+   *
+   * Both of these are extensions built once, reading state they do not own: the placeholder depends
+   * on whether a turn is running, and the command highlighter on a list that arrives from the
+   * subprocess a second after the box is usable. Decorations are only recomputed on a transaction,
+   * so an empty one is how a `/status` already typed lights up when the answer lands — rather than
+   * staying grey until the next keystroke.
+   */
   useEffect(() => {
     editor?.view.dispatch(editor.state.tr)
-  }, [running, editor])
+  }, [running, editor, commands.data])
 
   return (
     <footer className="composer">
-      <div className="composer-box">
+      <div
+        className={over ? 'composer-box over' : 'composer-box'}
+        /*
+         * The outline is the whole affordance: a box that does not react to a file held over it
+         * reads as a box that will not take one. `dragover` has to be cancelled or the window
+         * navigates to the dropped file instead, which in an Electron app means the UI is simply
+         * replaced by the image.
+         */
+        onDragOver={(event) => {
+          if (![...event.dataTransfer.types].includes('Files')) return
+          event.preventDefault()
+          setOver(true)
+        }}
+        onDragLeave={(event) => {
+          // Only when the pointer left the box itself, not when it crossed onto a child of it.
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+        }}
+        onDrop={() => setOver(false)}
+      >
         {open && token && editor && (
           <div className="completions" role="listbox">
           {windowOf(options, cursor).map(({ option, index }) => (
@@ -316,6 +536,15 @@ export function Composer({
         </div>
       )}
         <EditorContent editor={editor} className="prompt" />
+        {/* Said only while it is true. A standing "drop files here" hint under every message box is
+            a label on a box that is mostly used for typing. */}
+        {over && <div className="dropnote">Drop to attach</div>}
+        {attaching > 0 && (
+          <div className="dropnote">
+            Attaching {attaching === 1 ? 'a file' : `${attaching} files`}…
+          </div>
+        )}
+        {attachError && <div className="errbox">{attachError}</div>}
       </div>
       <div className="composer-side">
         {/* Cost in USD only above the composer (SPEC §10): the token breakdown lives in the

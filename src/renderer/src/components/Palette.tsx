@@ -201,7 +201,13 @@ export function Palette({ onClose }: { onClose: () => void }): JSX.Element {
                       event.preventDefault()
                       void item.run()
                     }}
-                    onMouseEnter={() => setCursor(index)}
+                    // Real pointer movement, not mere hover — the same rule the composer's
+                    // completion menu follows. The palette opens under wherever the pointer was
+                    // resting, which fires a zero-movement mousemove, and arrowing down then slides
+                    // rows under a still pointer that would steal the highlight back.
+                    onMouseMove={(event) => {
+                      if (event.movementX !== 0 || event.movementY !== 0) setCursor(index)
+                    }}
                   >
                     <span className="nm">{item.label}</span>
                     <span className="mono muted">{item.detail}</span>

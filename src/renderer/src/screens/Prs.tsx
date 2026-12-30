@@ -16,13 +16,19 @@ export function Prs(): JSX.Element {
 
   // One poll per project on open, so the screen someone navigated to is the screen that refreshes.
   // The two-minute timer in main keeps it current afterwards.
+  //
+  // Keyed on the ids, not on `projects`: that array is a fresh identity on every refetch, and
+  // `project.changed` / `ticket.changed` both invalidate `projects.list` — so depending on the array
+  // itself turned "once on open" into a GitHub round trip per project every time anything about any
+  // project changed.
+  const projectIds = (projects ?? []).map((project) => project.id).join(',')
   useEffect(() => {
-    for (const project of projects ?? []) {
-      void invoke('prs.refresh', { projectId: project.id }).catch(() => {
+    for (const id of projectIds ? projectIds.split(',') : []) {
+      void invoke('prs.refresh', { projectId: id }).catch(() => {
         /* the queue shows its own error */
       })
     }
-  }, [projects])
+  }, [projectIds])
 
   if (!projects) return <div className="page"><div className="page-sub">Loading…</div></div>
 

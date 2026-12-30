@@ -74,6 +74,9 @@ export function useLiveInvalidation(): void {
           void client.invalidateQueries({ queryKey: ['subProjects.get'] })
           void client.invalidateQueries({ queryKey: ['projects.list'] })
           void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
+          // The chat sidebar draws its ticket headings — status glyph included — from
+          // `sessions.all`, so a ticket that moved has to reach it too.
+          void client.invalidateQueries({ queryKey: ['sessions.all'] })
           break
         case 'session.changed':
         case 'session.usage':
@@ -82,6 +85,10 @@ export function useLiveInvalidation(): void {
           // (`session-stream.ts`).
           void client.invalidateQueries({ queryKey: ['sessions.get'] })
           void client.invalidateQueries({ queryKey: ['sessions.list'] })
+          // `sessions.all` is what the chat sidebar and the Sessions screen draw from. Without it
+          // the dots, the `ago()` and the usage on every row sat frozen for as long as you stayed
+          // in a conversation, and corrected themselves only because navigating remounts the screen.
+          void client.invalidateQueries({ queryKey: ['sessions.all'] })
           // A session going live is the first of the three rebase refusals, so the base badge's
           // button has to disappear the moment one starts (SPEC §7).
           void client.invalidateQueries({ queryKey: ['projects.baseStatuses'] })
