@@ -718,6 +718,14 @@ export interface SessionPlace extends SessionSummary {
   subProjectTitle: string | null
   ticketKey: string | null
   ticketTitle: string | null
+  /**
+   * Where the sub-ticket this session belongs to has got to, or `null` when it belongs to none.
+   *
+   * Carried on the session rather than fetched per ticket because the chat sidebar draws the whole
+   * project → ticket → session tree from `sessions.all` alone: a status the heading cannot see is
+   * a status nobody reads while they are actually working.
+   */
+  ticketStatus: TicketStatus | null
 }
 
 export interface SessionUsage extends UsageTotals {
@@ -812,6 +820,59 @@ export interface ApprovalAnswer {
   answers?: Record<string, string>
 }
 
+/**
+ * Which mechanism a session's `claude` subprocess will authenticate with, in Claude Code's own
+ * precedence order (`agent/credentials.ts` documents the full list).
+ *
+ * `inherited` is the one that matters to the UI: it means the project configured no credential of
+ * its own, so the session runs on whatever account the machine is signed into. Everything else is a
+ * deliberate choice recorded in the project's `.atlas/config.json`.
+ */
+export type AuthKind =
+  | 'bedrock'
+  | 'vertex'
+  | 'foundry'
+  | 'auth-token'
+  | 'api-key'
+  | 'oauth-token'
+  | 'profile'
+  | 'inherited'
+
+export interface AuthDescription {
+  kind: AuthKind
+  /** One line for the UI. Names the mechanism and, where it is not a secret, the selector. */
+  label: string
+}
+
+/* ----------------------------------------------------------------- updates */
+
+/**
+ * Where the auto-updater has got to (`main/updater.ts`).
+ *
+ * `ready` means a new version is downloaded and waiting on disk — not that it has been applied.
+ * Applying it is a relaunch, and a relaunch is gated on there being no live session
+ * (`shared/update-gate.ts`).
+ */
+export type UpdateState = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
+
+export interface UpdateStatus {
+  state: UpdateState
+  /** What is running now, from `app.getVersion()`. */
+  currentVersion: string
+  /** The version waiting, once one is known. Null in `idle`, `checking` and `error`. */
+  availableVersion: string | null
+  /** 0–100 while downloading, null otherwise. */
+  percent: number | null
+  /** The failure, in `error`. Never a stack. */
+  message: string | null
+  /**
+   * How many sessions are live right now. Carried with the status so the screen can explain a
+   * refused restart without a second round trip — and so the number it shows is the number the
+   * refusal was actually based on.
+   */
+  liveSessions: number
+}
+
 /** Everything the chat screen needs in one round trip. */
 export interface SessionDetail {
   session: SessionSummary
@@ -819,4 +880,9 @@ export interface SessionDetail {
   pending: PendingApproval[]
   /** Which credential this session will use, by name only (`agent/credentials.ts`). */
   authLabel: string
+  /**
+   * The same thing as a value the UI can branch on. `authLabel` alone is prose — it reads well in
+   * the header and tells the screen nothing about whether to call attention to it.
+   */
+  authKind: AuthKind
 }

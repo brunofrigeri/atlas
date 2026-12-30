@@ -51,6 +51,7 @@ import type {
   TodayOverview,
   TranscriptEntry,
   UntrackedCandidate,
+  UpdateStatus,
   Worktree,
   WorktreeDirt,
   WorktreeProgress,
@@ -117,6 +118,22 @@ export interface Commands {
   'health': [void, HealthReport]
   'settings.get': [{ key: string }, string | null]
   'settings.set': [{ key: string; value: string }, void]
+  /**
+   * Which conversation is on screen, so notifications stay quiet about it. Null when the chat
+   * screen is closed. The renderer has to say, because only it knows what is being looked at.
+   */
+  'app.watching': [{ sessionId: string | null }, void]
+
+  // Updates
+  /** The current state, for a screen that has just opened and has missed the events so far. */
+  'update.status': [void, UpdateStatus]
+  /** Ask now rather than waiting for the next scheduled check. Returns the state it moved to. */
+  'update.check': [void, UpdateStatus]
+  /**
+   * Relaunch into the downloaded version. Refuses — with the reason — while a session is live; the
+   * gate is `shared/update-gate.ts`, enforced in main so a stale screen cannot talk its way past it.
+   */
+  'update.install': [void, { installing: boolean; reason: string | null }]
 
   // Projects
   'projects.list': [void, ProjectSummary[]]
@@ -148,6 +165,13 @@ export interface Commands {
   'tickets.update': [{ id: string; patch: { title?: string; subProjectId?: string | null } }, Ticket]
   /** Hand-set the status. Released when the derived status moves further along (SPEC §4). */
   'tickets.setStatus': [{ id: string; status: TicketStatus | null }, Ticket]
+  /**
+   * Re-derive every sub-ticket's status in the project from what can be observed right now.
+   *
+   * It already runs on base refreshes and PR polls, but those are on their own clock: when you have
+   * just merged something, the only honest answer to "is this board current?" is to go and look.
+   */
+  'tickets.refreshStatuses': [{ projectId: string }, void]
   /** What this sub-ticket's base is doing — behind/ahead, merged, and whether a rebase may run. */
   'tickets.baseStatus': [{ id: string }, BaseStatus]
   /**
@@ -212,6 +236,12 @@ export interface Commands {
   'sessions.get': [{ id: string }, SessionDetail]
   /** Starts the subprocess if it is not already running, then queues the prompt. */
   'sessions.send': [{ id: string; text: string }, void]
+  /**
+   * Keep a file dropped or pasted into the composer, and answer with the absolute path to put in
+   * the message. The bytes are copied, not referenced: a clipboard image has no path, and a path
+   * into Downloads is one `rm` away from a prompt that points at nothing.
+   */
+  'sessions.attach': [{ sessionId: string; name: string; bytes: Uint8Array }, string]
   'sessions.interrupt': [{ id: string }, void]
   'sessions.setPermissionMode': [{ id: string; mode: PermissionMode }, void]
   /**
@@ -387,6 +417,13 @@ export type AtlasEvent =
   | { type: 'prs.changed'; projectId: string }
   /** A review started, finished or failed. */
   | { type: 'review.changed'; review: PrReview }
+  /**
+   * A desktop notification was clicked. Main names the session; the renderer turns it into a route,
+   * because the router is the renderer's (`notify.ts`).
+   */
+  | { type: 'notify.activate'; sessionId: string }
+  /** The auto-updater moved: found something, downloaded a slice of it, or failed. */
+  | { type: 'update.status'; status: UpdateStatus }
 
 export type AtlasEventType = AtlasEvent['type']
 
