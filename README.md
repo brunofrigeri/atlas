@@ -5,7 +5,26 @@ Projects → sub-projects → sub-tickets, one worktree and one chat per sub-tic
 
 **[SPEC.md](SPEC.md) is the contract.** It holds every decision; this file only covers running the code.
 
-## Running it
+## Installing it
+
+Download the latest `.dmg` from **[Releases](https://github.com/brunofrigeri/atlas/releases/latest)**
+— no clone, no toolchain. Open it and drag Atlas to Applications.
+
+Builds are not yet signed with an Apple Developer ID, so macOS will refuse the first launch
+("Atlas is damaged" or "unidentified developer"). That is Gatekeeper reacting to the missing
+signature, not a broken download. Until signing is in place, clear the quarantine flag once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Atlas.app
+```
+
+**Unsigned builds do not auto-update.** Squirrel.Mac refuses to apply an unsigned update, so a copy
+installed this way will report itself up to date forever and has to be replaced by hand. Once a
+Developer ID certificate is in place, releases are signed and notarised and the app updates itself
+— it checks on launch and every six hours, downloads in the background, and applies the new version
+when you quit, never while a session is running.
+
+## Running it from source
 
 ```bash
 pnpm install

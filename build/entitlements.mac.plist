@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    The hardened runtime, which notarisation requires, blocks several things Electron and atlas both
+    need. Each exception here is the minimum for one of them.
+  -->
+
+  <!-- V8 compiles JavaScript at runtime. Without these the renderer cannot start at all. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+
+  <!--
+    A session is a `claude` subprocess spawned with a per-project environment
+    (`src/main/agent/credentials.ts`). The hardened runtime strips inherited environment variables
+    from child processes unless this is set, which would silently drop every credential a project
+    configured and send the session to the machine's personal sign-in instead.
+  -->
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+
+  <!--
+    atlas runs `claude`, `git` and `gh` — binaries it did not sign and cannot sign. Without this the
+    hardened runtime refuses to execute them.
+  -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+
+  <!-- Worktrees and repositories live wherever the person keeps them. -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+
+  <!-- Reaching the Anthropic API, GitHub, and a Bedrock or Vertex endpoint. -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+</dict>
+</plist>

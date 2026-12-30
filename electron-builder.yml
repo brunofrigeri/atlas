@@ -12,14 +12,31 @@ asarUnpack:
   - '**/*.node'
 mac:
   target:
+    # `zip` is not optional alongside `dmg`: electron-updater swaps a macOS app from the zip, and a
+    # release with only a dmg produces a feed the updater cannot apply.
     - dmg
     - zip
   category: public.app-category.developer-tools
-  # Local-only build for now: no Developer ID, so skip signing rather than fail.
-  identity: null
   darkModeSupport: true
+  # Signed and notarised, because Squirrel.Mac silently refuses to apply an unsigned update —
+  # auto-update does not work at all without this. The identity is discovered from the keychain, or
+  # from CSC_LINK / CSC_KEY_PASSWORD in CI.
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Reads APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID from the environment.
+  notarize: true
 win:
   target: nsis
 linux:
   target: AppImage
   category: Development
+
+# The update feed. This is what writes `latest-mac.yml` into each release — the file
+# `electron-updater` polls, and without which nothing updates however well it is signed.
+# The repository is public, so clients fetch it with no credential of their own.
+publish:
+  provider: github
+  owner: brunofrigeri
+  repo: atlas

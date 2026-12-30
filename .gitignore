@@ -4,3 +4,12 @@ dist/
 .DS_Store
 *.log
 .vite/
+
+# A project's own atlas state. `config.json` names the credential each session resolves
+# (`${env:…}` / `${cmd:…}` selectors, never values) and `contexts/` is whatever this working copy
+# has been told — neither belongs in a public history.
+.atlas/
+
+# Signing material, in case a certificate is ever exported into the tree while releasing.
+*.p12
+*.mobileprovision

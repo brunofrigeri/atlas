@@ -1,0 +1,80 @@
+name: Release
+
+# Tags only. A release is a deliberate act: every build published here installs itself on every
+# laptop running atlas, so pushing to `main` deliberately builds nothing.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  # electron-builder uploads the artifacts and the `latest-*.yml` feed to a GitHub release.
+  contents: write
+
+jobs:
+  release:
+    # macOS, because notarisation needs Apple's tooling. Windows and Linux artifacts can be added as
+    # a matrix later; macOS is what is actually run day to day.
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    env:
+      # Whether this repo has signing material yet. Secrets cannot be read in an `if:` directly, so
+      # the question is answered once here and the steps below branch on the answer.
+      HAS_SIGNING: ${{ secrets.CSC_LINK != '' && secrets.APPLE_ID != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # `--frozen-lockfile` so a release can never silently resolve a different dependency tree than
+      # the one that was tested. `postinstall` runs `electron-builder install-app-deps`, which
+      # rebuilds better-sqlite3 against this Electron.
+      - run: pnpm install --frozen-lockfile
+
+      # `build` is both gates and output: it typechecks main and the renderer, then runs
+      # electron-vite to produce `out/`, which is what electron-builder packages.
+      - run: pnpm build
+
+      # A tag that does not pass must not become a release that installs itself on other people's
+      # machines.
+      - run: pnpm test
+
+      - name: Build, sign, notarise and publish
+        if: env.HAS_SIGNING == 'true'
+        run: pnpm exec electron-builder --publish always
+        env:
+          # Uploading to the release.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signing: the Developer ID certificate, base64-encoded, and its password.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # Notarisation.
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      # Until a Developer ID Application certificate exists, still produce something installable.
+      # The overrides are on the command line rather than in `electron-builder.yml`, so the committed
+      # config stays the one that describes a *proper* release and this stays visibly the fallback.
+      #
+      # What this build cannot do: auto-update. Squirrel.Mac refuses unsigned updates, so a copy
+      # installed from here will keep saying it is up to date forever and has to be replaced by hand.
+      - name: Build unsigned and publish (no signing material yet)
+        if: env.HAS_SIGNING != 'true'
+        run: >
+          pnpm exec electron-builder --publish always
+          -c.mac.notarize=false
+          -c.mac.identity=null
+          -c.mac.hardenedRuntime=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
