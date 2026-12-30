@@ -250,6 +250,10 @@ export async function refreshTicketStatuses(projectId: string): Promise<void> {
       status,
       ...(clearOverride ? { statusOverride: null } : {}),
     })
+    // Say so. This runs behind base refreshes and PR polls as well as the refresh button, and a
+    // status that moved without the screens hearing about it is a board that is quietly stale —
+    // which is the whole complaint this answers. Only on an actual change, so a no-op pass is silent.
+    bus.emit({ type: 'ticket.changed', ticketId: ticket.id, projectId })
   }
 }
 

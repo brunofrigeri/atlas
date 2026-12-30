@@ -7,6 +7,7 @@ import type {
   SessionSummary,
   SessionTargetKind,
   SessionUsage,
+  TicketStatus,
   TranscriptDraft,
   TranscriptEntry,
 } from '@shared/types'
@@ -259,7 +260,8 @@ export function listAllSessions(): SessionPlace[] {
               t.sub_project_id AS sub_project_id,
               sp.title AS sub_project_title,
               t.key   AS ticket_key,
-              t.title AS ticket_title
+              t.title AS ticket_title,
+              t.status AS ticket_status
          FROM sessions s
          JOIN projects p ON p.id = s.project_id
          LEFT JOIN tickets t ON t.id = s.ticket_id
@@ -272,6 +274,7 @@ export function listAllSessions(): SessionPlace[] {
     sub_project_title: string | null
     ticket_key: string | null
     ticket_title: string | null
+    ticket_status: TicketStatus | null
   })[]
 
   return rows.map((row) => ({
@@ -281,6 +284,7 @@ export function listAllSessions(): SessionPlace[] {
     subProjectTitle: row.sub_project_title,
     ticketKey: row.ticket_key,
     ticketTitle: row.ticket_title,
+    ticketStatus: row.ticket_status,
   }))
 }
 

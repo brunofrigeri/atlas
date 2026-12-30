@@ -4,6 +4,7 @@ import type { SubProjectStatus } from '@shared/types'
 import { invoke } from '../bridge'
 import { ContextPicker } from '../components/ContextPicker'
 import { NewTicketDialog } from '../components/NewTicketDialog'
+import { RefreshStatuses } from '../components/RefreshStatuses'
 import { StatusGroup } from '../components/StatusGroup'
 import { TicketRow } from '../components/TicketRow'
 import { errorMessage, useBaseStatuses, useCommandQuery } from '../data'
@@ -65,6 +66,7 @@ export function SubProject(): JSX.Element {
         {subProject.key && <span className="mono muted">{subProject.key}</span>}
         <StatusPicker id={subProject.id} status={subProject.status} />
         <span className="spacer" />
+        <RefreshStatuses projectId={projectId} label="Refresh statuses" />
         <button className="btn primary" onClick={() => setNewTicket(true)}>
           + Sub-ticket
         </button>

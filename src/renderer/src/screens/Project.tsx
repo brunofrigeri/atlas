@@ -6,6 +6,7 @@ import { AutoRebasePanel } from '../components/AutoRebasePanel'
 import { ContextSection } from '../components/ContextSection'
 import { Modal } from '../components/Modal'
 import { ProposalQueue } from '../components/ProposalQueue'
+import { RefreshStatuses } from '../components/RefreshStatuses'
 import { ReviewQueue } from '../components/ReviewQueue'
 import { NewTicketDialog } from '../components/NewTicketDialog'
 import { StatusGroup } from '../components/StatusGroup'
@@ -19,6 +20,8 @@ import {
   progress,
   SUB_PROJECT_STATUS,
   SUB_PROJECT_STATUS_ORDER,
+  TICKET_STATUS,
+  TICKET_STATUS_ORDER,
   tildePath,
   tokens,
   usd,
@@ -66,6 +69,7 @@ export function Project(): JSX.Element {
         <h1>{project.name}</h1>
         <span className="mono muted">{project.defaultBranch}</span>
         <span className="spacer" />
+        <RefreshStatuses projectId={project.id} label="Refresh statuses" />
         <button
           className="btn sm"
           onClick={() =>
@@ -149,14 +153,34 @@ export function Project(): JSX.Element {
             <h2>One-off tickets</h2>
             <span>own branch and worktree, no sub-project</span>
           </div>
-          {looseTickets.map((ticket) => (
-            <TicketRow
-              key={ticket.id}
-              ticket={ticket}
-              projectId={project.id}
-              baseStatus={bases.get(ticket.id)}
-            />
-          ))}
+          {/* Grouped by status, exactly as the sub-project board groups its sub-tickets. A one-off
+              ticket has the same six states and the same need to be found by the one it is in;
+              drawing these flat was the only reason the board stopped at the sub-project screen. */}
+          {TICKET_STATUS_ORDER.map((status) => {
+            const inStatus = looseTickets.filter((ticket) => ticket.status === status)
+            if (inStatus.length === 0) return null
+            const statusMeta = TICKET_STATUS[status]
+            return (
+              <StatusGroup
+                key={status}
+                glyph={statusMeta.glyph}
+                glyphClass={statusMeta.className}
+                label={statusMeta.label}
+                count={inStatus.length}
+                defaultOpen={status !== 'done'}
+                dim={status === 'done'}
+              >
+                {inStatus.map((ticket) => (
+                  <TicketRow
+                    key={ticket.id}
+                    ticket={ticket}
+                    projectId={project.id}
+                    baseStatus={bases.get(ticket.id)}
+                  />
+                ))}
+              </StatusGroup>
+            )
+          })}
         </div>
       )}
 

@@ -17,6 +17,7 @@ import type {
   TranscriptDraft,
   TranscriptEntry,
 } from '@shared/types'
+import { attachmentsRoot } from '../attachments'
 import { bus } from '../bus'
 import { readConfig } from '../project-config'
 import { requireProject } from '../store/projects'
@@ -209,6 +210,15 @@ export class SessionRunner {
 
     const options: Options = {
       cwd: session.cwd,
+      /*
+       * Where dropped files live. They are kept outside the worktree on purpose (`attachments.ts`),
+       * which means the agent would otherwise need an approval to read its own attachment — a
+       * permission prompt for a file the human just dropped in front of it.
+       *
+       * One directory atlas owns and only ever writes drops into, so the grant is narrow: it adds
+       * nothing the session could not already be handed by pasting a path.
+       */
+      additionalDirectories: [attachmentsRoot()],
       abortController: this.abort,
       // The SDK replaces the environment rather than extending it, so this must already be the
       // whole thing — `resolveSessionEnv` spreads `process.env` for exactly that reason.

@@ -51,6 +51,116 @@ describe('docToPrompt', () => {
     expect(docToPrompt(null)).toBe('')
   })
 
+  it('sends a bullet list as a bullet list', () => {
+    expect(
+      docToPrompt({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'do these:' }] },
+          {
+            type: 'bulletList',
+            content: [
+              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'one' }] }] },
+              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'two' }] }] },
+            ],
+          },
+        ],
+      }),
+    ).toBe('do these:\n- one\n- two')
+  })
+
+  it('numbers an ordered list from where it starts', () => {
+    expect(
+      docToPrompt({
+        type: 'doc',
+        content: [
+          {
+            type: 'orderedList',
+            attrs: { start: 3 },
+            content: [
+              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'third' }] }] },
+              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'fourth' }] }] },
+            ],
+          },
+        ],
+      }),
+    ).toBe('3. third\n4. fourth')
+  })
+
+  it('indents a nested list by one level, and only one', () => {
+    expect(
+      docToPrompt({
+        type: 'doc',
+        content: [
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'outer' }] },
+                  {
+                    type: 'bulletList',
+                    content: [
+                      {
+                        type: 'listItem',
+                        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'inner' }] }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toBe('- outer\n  - inner')
+  })
+
+  it('hangs a second paragraph under the item rather than starting a new bullet', () => {
+    expect(
+      docToPrompt({
+        type: 'doc',
+        content: [
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'first line' }] },
+                  { type: 'paragraph', content: [{ type: 'text', text: 'still the same item' }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toBe('- first line\n  still the same item')
+  })
+
+  it('drops indentation that was only typed, keeping the kind lists need', () => {
+    // Tab outside a list puts real whitespace in the document, and so does pasting indented prose.
+    // Four accidental spaces in front of a sentence reads as a code block to the model.
+    expect(
+      docToPrompt({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: '\t  indented by hand   ' }] },
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '   padded item' }] }],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toBe('indented by hand\n- padded item')
+  })
+
   it('keeps the words inside a node type it does not know', () => {
     // Losing a sentence silently is the worst thing this module could do.
     expect(
